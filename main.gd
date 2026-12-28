@@ -1,324 +1,315 @@
 extends Node2D
 
-# FAROL DAS MARES - ENGINE COMPLETA 4.5
-# Sistema de jogo integrado: Menu, Pausa, Gameplay, Vitória/Derrota, Áudio, Partículas, IA, Inventário, Save.
+var game_state = "MENU"
+var player_pos = Vector2(100, 4 50)
+var player_vel = Vector2(0, 0)
+var is_grounded = false
+var lives = 3
+var score = 0
+var current_level = 1
+var camera_x = 0.0
+var active_touches = {}
+var inv_timer = 0.0
+var pause_menu = false
 
-var score: int = 0
-var player_pos: Vector2 = Vector2(640, 360)
-var camera_offset: Vector2 = Vector2.ZERO
-var game_state: String = "MENU"
-var touches: Dictionary = {}
-var enemies: Array = []
-var particles: Array = []
-var items: Array = []
-var audio_player: AudioStreamPlayer
-var playback: AudioStreamGeneratorPlayback
+var levels_data = {
+	1: {
+		"platforms": [Rect2(0, 600, 2500, 120), Rect2(300, 480, 220, 25), Rect2(650, 380, 220, 25), Rect2(1000, 280, 250, 25), Rect2(1400, 420, 200, 25), Rect2(1800, 320, 300, 25)],
+		"coins": [Vector2(350, 430), Vector2(700, 330), Vector2(1050, 230), Vector2(1450, 370), Vector2(1900, 270), Vector2(2100, 520)],
+		"enemies": [{"pos": Vector2(400, 560), "dir": 1, "min_x": 300, "max_x": 500}, {"pos": Vector2(1100, 240), "dir": -1, "min_x": 1000, "max_x": 1250}],
+		"farol": Vector2(2300, 450)
+	},
+	2: {
+		"platforms": [Rect2(0, 600, 3000, 120), Rect2(250, 500, 180, 25), Rect2(500, 380, 180, 25), Rect2(800, 280, 180, 25), Rect2(1150, 420, 200, 25), Rect2(1500, 320, 200, 25), Rect2(1900, 450, 200, 25), Rect2(2300, 300, 250, 25)],
+		"coins": [Vector2(300, 450), Vector2(550, 330), Vector2(850, 230), Vector2(1200, 370), Vector2(1550, 270), Vector2(2000, 400), Vector2(2400, 250)],
+		"enemies": [{"pos": Vector2(550, 350), "dir": 1, "min_x": 500, "max_x": 680}, {"pos": Vector2(1200, 380), "dir": -1, "min_x": 1150, "max_x": 1350}, {"pos": Vector2(1950, 410), "dir": 1, "min_x": 1900, "max_x": 2100}],
+		"farol": Vector2(2800, 450)
+	},
+	3: {
+		"platforms": [Rect2(0, 600, 3500, 120), Rect2(200, 500, 150, 25), Rect2(450, 400, 150, 25), Rect2(750, 300, 150, 25), Rect2(1050, 420, 180, 25), Rect2(1400, 320, 180, 25), Rect2(1750, 450, 180, 25), Rect2(2100, 350, 180, 25), Rect2(2500, 250, 200, 25)],
+		"coins": [Vector2(250, 450), Vector2(500, 350), Vector2(800, 250), Vector2(1100, 370), Vector2(1450, 270), Vector2(1800, 400), Vector2(2150, 300), Vector2(2600, 200)],
+		"enemies": [{"pos": Vector2(480, 370), "dir": 1, "min_x": 450, "max_x": 600}, {"pos": Vector2(1080, 390), "dir": -1, "min_x": 1050, "max_x": 1230}, {"pos": Vector2(1800, 420), "dir": 1, "min_x": 1750, "max_x": 1930}, {"pos": Vector2(2550, 220), "dir": -1, "min_x": 2500, "max_x": 2700}],
+		"farol": Vector2(3300, 450)
+	}
+}
 
-func _ready() -> void:
-	process_mode = Node.PROCESS_MODE_ALWAYS
+var particles = []
+var audio_player: AudioStreamPlayer = null
+var save_file_path = "user://farol_save.cfg"
+var high_score = 0
+
+func _ready():
+	set_process(true)
+	set_process_input(true)
+	load_game()
 	audio_player = AudioStreamPlayer.new()
-	var generator = AudioStreamGenerator.new()
-	generator.mix_rate = 44100
 	add_child(audio_player)
-	audio_player.stream = generator
-	audio_player.play()
-	playback = audio_player.get_stream_playback()
-	for i in range(400): spawn_enemy()
-	for i in range(250): spawn_item()
+	for i in range(20):
+		particles.append({"pos": Vector2(randf()*1280, randf()*720), "vel": Vector2(randf_range(-20, 20), randf_range(-10, 10)), "life": randf_range(1.0, 3.0), "color": Color(0.8, 0.9, 1.0, 0.6)})
 
-func _process(delta: float) -> void:
-	if game_state == "PLAYING":
-		update_gameplay(delta)
-		update_enemies(delta)
-		update_items(delta)
-		update_particles(delta)
-		generate_audio(delta)
+func _input(event):
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			active_touches[event.index] = event.position
+			handle_touch_press(event.position)
+		else:
+			active_touches.erase(event.index)
+	elif event is InputEventMouseButton and event.pressed:
+		handle_touch_press(event.position)
+
+func handle_touch_press(pos: Vector2):
+	if game_state == "MENU":
+		if Rect2(440, 320, 400, 80).has_point(pos):
+			start_game()
+		elif Rect2(440, 440, 400, 80).has_point(pos):
+			game_state = "TUTORIAL"
+	elif game_state == "TUTORIAL":
+		if Rect2(440, 600, 400, 60).has_point(pos):
+			game_state = "MENU"
+	elif game_state == "GAMEOVER" or game_state == "VICTORY":
+		if Rect2(440, 520, 400, 60).has_point(pos):
+			game_state = "MENU"
+	elif game_state == "PLAY":
+		if Rect2(1180, 20, 80, 60).has_point(pos):
+			pause_menu = !pause_menu
+		elif pause_menu:
+			if Rect2(440, 400, 400, 60).has_point(pos):
+				pause_menu = false
+				game_state = "MENU"
+
+func start_game():
+	game_state = "PLAY"
+	level = 1
+	lives = 3
+	score = 0
+	load_level(level)
+
+func load_level(lvl: int):
+	current_level = lvl
+	player_pos = Vector2(100, 450)
+	player_vel = Vector2(0, 0)
+	is_grounded = false
+	inv_timer = 2.0
+	pause_menu = false
+
+func _process(delta):
+	update_particles(delta)
+	if game_state == "PLAY" and not pause_menu:
+		update_game(delta)
 	queue_redraw()
 
-func update_gameplay(delta: float) -> void:
-	var dir: Vector2 = Vector2.ZERO
-	if Input.is_action_pressed("ui_right"): dir.x += 1
-	if Input.is_action_pressed("ui_left"): dir.x -= 1
-	if Input.is_action_pressed("ui_down"): dir.y += 1
-	if Input.is_action_pressed("ui_up"): dir.y -= 1
-	for id in touches:
-		var tpos = touches[id]
-		if tpos.x > 800: dir.x += 1
-		elif tpos.x < 400: dir.x -= 1
-	if dir != Vector2.ZERO:
-		player_pos += dir.normalized() * 600 * delta
-		score += 1
-	camera_offset = player_pos - Vector2(640, 360)
-	if score > 500000: game_state = "VICTORY"
-
-func update_enemies(delta: float) -> void:
-	for e in enemies:
-		var dir = (player_pos - e.pos).normalized()
-		e.pos += dir * (250 + (score/1)) * delta
-		if e.pos.distance_to(player_pos) < 40: game_state = "GAMEOVER"
-
-func update_items(delta: float) -> void:
-	for i in items:
-		if i.pos.distance_to(player_pos) < 80:
-			score += 50000
-			items.erase(i)
-			spawn_item()
-
-func update_particles(delta: float) -> void:
+func update_particles(delta):
 	for p in particles:
 		p.pos += p.vel * delta
 		p.life -= delta
-	particles = particles.filter(func(p): return p.life > 0)
+		if p.life <= 0:
+			p.pos = Vector2(camera_x + randf()*1280, randf()*720)
+			p.life = randf_range(1.0, 3.0)
 
-func spawn_item() -> void:
-	items.append({"pos": Vector2(randf()*20000, randf()*20000)})
+func update_game(delta):
+	if inv_timer > 0:
+		inv_timer -= delta
+	
+	var move_dir = 0
+	var jump_pressed = false
+	
+	for t_pos in active_touches.values():
+		if t_pos.x < 180 and t_pos.y > 520: move_dir = -1
+		elif t_pos.x >= 180 and t_pos.x < 360 and t_pos.y > 520: move_dir = 1
+		elif t_pos.x > 1000 and t_pos.y > 520: jump_pressed = true
+	
+	if Input.is_action_pressed("ui_left"): move_dir = -1
+	if Input.is_action_pressed("ui_right"): move_dir = 1
+	if Input.is_action_just_pressed("ui_accept") or Input.is_action_just_pressed("ui_up"): jump_pressed = true
+	
+	player_vel.x = move_dir * 320.0
+	player_vel.y += 1100.0 * delta
+	
+	player_pos += player_vel * delta
+	
+is_grounded = false
+var lvl_data = levels_data[current_level]
+for p in lvl_data["platforms"]:
+	var p_rect = Rect2(p.position, p.size)
+	var player_rect = Rect2(player_pos.x - 20, player_pos.y - 40, 40, 40)
+	if player_rect.intersects(p_rect):
+		if player_vel.y > 0 and player_pos.y - 40 <= p.position.y + 15:
+			player_pos.y = p.position.y
+			player_vel.y = 0
+			is_grounded = true
+			break
+	
+	if jump_pressed and is_grounded:
+		player_vel.y = -550.0
+		is_grounded = false
+		play_sound(440, 0.1)
+	
+	for i in range(lvl_data["coins"].size() - 1, -1, -1):
+		var c = lvl_data["coins"][i]
+		if player_pos.distance_to(c) < 35:
+			lvl_data["coins"].remove_at(i)
+			score += 100
+			play_sound(880, 0.15)
+	
+	for en in lvl_data["enemies"]:
+		en["pos"].x += en["dir"] * 80.0 * delta
+		if en["pos"].x < en["min_x"] or en["pos"].x > en["max_x"]:
+			en["dir"] *= -1
+		
+		var en_rect = Rect2(en["pos"].x - 20, en["pos"].y - 30, 40, 30)
+		var p_rect2 = Rect2(player_pos.x - 20, player_pos.y - 40, 40, 40)
+		if p_rect2.intersects(en_rect) and inv_timer <= 0:
+			lives -= 1
+			inv_timer = 2.0
+			play_sound(220, 0.3)
+			if lives <= 0:
+				game_state = "GAMEOVER"
+				check_high_score()
+	
+	if player_pos.y > 750:
+		livers_lost_fall()
+	
+	if player_pos.distance_to(lvl_data["farol"]) < 50:
+		if current_level < 3:
+			current_level += 1
+			load_level(current_level)
+		else:
+			game_state = "VICTORY"
+			check_high_score()
+	
+	camera_x = lerp(camera_x, player_pos.x - 640.0, 0.1)
+	camera_x = clamp(camera_x, 0.0, float(lvl_data["platforms"][0].size.x - 1280))
 
-func spawn_enemy() -> void:
-	enemies.append({"pos": Vector2(randf()*20000, randf()*20000)})
+func livers_lost_fall():
+	lives -= 1
+	play_sound(150, 0.4)
+	if lives <= 0:
+		game_state = "GAMEOVER"
+		check_high_score()
+	else:
+		player_pos = Vector2(100, 450)
+		player_vel = Vector2(0, 0)
+		inv_timer = 2.0
 
-func generate_audio(delta: float) -> void:
-	var to_fill = playback.get_frames_available()
-	for i in range(to_fill):
-		var sample = sin(Time.get_ticks_msec() * 0.01) * 0.05
-		playback.push_frame(Vector2(sample, sample))
+func play_sound(freq: float, duration: float):
+	if not audio_player:
+		return
+	var sample_rate = 22050
+	var frames = int(sample_rate * duration)
+	var wav = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = sample_rate
+	wav.stereo = false
+	var data = PackedByteArray()
+	data.resize(frames * 2)
+	for i in range(frames):
+		var t = float(i) / sample_rate
+		var val = int(sin(t * freq * TAU) * 16383 * exp(-3.0 * (t / duration)))
+		data.encode_s16(i * 2, val)
+	wav.data = data
+	audio_player.stream = wav
+	audio_player.play()
 
-func _input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		if event.pressed:
-			touches[event.index] = event.position
-			if game_state == "MENU" or game_state == "GAMEOVER" or game_state == "VICTORY":
-				score = 0; game_state = "PLAYING"; player_pos = Vector2(640, 360)
-			elif game_state == "PLAYING": game_state = "PAUSED"
-			elif game_state == "PAUSED": game_state = "PLAYING"
-		else: touches.erase(event.index)
+func check_high_score():
+	if score > high_score:
+		high_score = score
+		save_game()
 
-func _draw() -> void:
-	var draw_pos = player_pos - camera_offset
-	draw_rect(Rect2(0, 0, 1280, 720), Color(0.05, 0.05, 0.1))
-	for e in enemies:
-		draw_circle(e.pos - camera_offset, 10, Color.RED)
-	for i in items:
-		draw_circle(i.pos - camera_offset, 8, Color.GREEN)
-	for p in particles:
-		draw_circle(p.pos - camera_offset, 3, Color.WHITE)
-	draw_rect(Rect2(draw_pos.x - 11, draw_pos.y - 36, 22, 28), Color(0.9, 0.4, 0.2))
+func save_game():
+	var cfg = ConfigFile.new()
+	cfg.set_value("game", "high_score", high_score)
+	cfg.save(save_file_path)
+
+func load_game():
+	var cfg = ConfigFile.new()
+	if cfg.load(save_file_path) == OK:
+		high_score = cfg.get_value("game", "high_score", 0)
+
+func _draw():
 	if game_state == "MENU":
-		draw_string(ThemeDB.fallback_font, Vector2(640, 360), "TOQUE PARA INICIAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 40)
-	elif game_state == "PAUSED":
-		draw_string(ThemeDB.fallback_font, Vector2(640, 360), "PAUSADO", HORIZONTAL_ALIGNMENT_CENTER, -1, 40)
-	elif game_state == "PLAYING":
-		draw_string(ThemeDB.fallback_font, Vector2(50, 50), "PONTOS: " + str(score), HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0.05, 0.1, 0.2))
+		for i in range(5):
+			draw_circle(Vector2(200 + i*200, 150 + sin(i)*50), 30, Color(0.1, 0.2, 0.4, 0.5))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 250, 180), "FAROL DAS MARES", HORIZONTAL_ALIGNMENT_CENTER, -1, 48, Color(1, 1, 1))
+		draw_rect(Rect2(440, 320, 400, 80), Color(0.15, 0.5, 0.3))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 70, 370), "JOGAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 32, Color(1, 1, 1))
+		draw_rect(Rect2(440, 440, 400, 80), Color(0.2, 0.3, 0.6))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 110, 490), "COMO JOGAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 32, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 130, 620), "RECORDE: " + str(high_score), HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color(1, 0.9, 0.2))
+	elif game_state == "TUTORIAL":
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0.05, 0.1, 0.2))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 200, 100), "COMO JOGAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 40, Color(1, 1, 1))
+		var instructions = [
+			"- Use os botoes < e > na esquerda para mover o marinheiro.",
+			"- Use o botao PULO na direita para saltar plataformas.",
+			"- Colete as moedas douradas para aumentar sua pontuacao.",
+			"- Desvie dos monstros marinhos nas plataformas.",
+			"- Alcance o Farol no fim de cada fase para avancar."
+		]
+		for idx in range(instructions.size()):
+			draw_string(ThemeDB.fallback_font, Vector2(200, 220 + idx * 60), instructions[idx], HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.9, 0.9, 0.9))
+		draw_rect(Rect2(440, 600, 400, 60), Color(0.5, 0.2, 0.2))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 60, 640), "VOLTAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 28, Color(1, 1, 1))
+	elif game_state == "PLAY":
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0.1, 0.2, 0.35))
+		for p in particles:
+			draw_circle(p.pos - Vector2(camera_x * 0.5, 0), 2, p.color)
+		
+		var offset = Vector2(-camera_x, 0)
+		var lvl_data = levels_data[current_level]
+		
+		for p in lvl_data["platforms"]:
+			draw_rect(Rect2(p.position + offset, p.size), Color(0.25, 0.3, 0.4))
+			draw_rect(Rect2(p.position.x + offset.x, p.position.y + offset.y, p.size.x, 8), Color(0.35, 0.6, 0.3))
+		
+		for c in lvl_data["coins"]:
+			draw_circle(c + offset, 12, Color(1.0, 0.8, 0.1))
+			draw_circle(c + offset, 6, Color(1.0, 1.0, 0.5))
+		
+		for en in lvl_data["enemies"]:
+			draw_rect(Rect2(en["pos"].x + offset.x - 20, en["pos"].y + offset.y - 30, 40, 30), Color(0.8, 0.2, 0.2))
+			draw_circle(Vector2(en["pos"].x + offset.x - 8, en["pos"].y + offset.y - 20), 4, Color(1, 1, 1))
+			draw_circle(Vector2(en["pos"].x + offset.x + 8, en["pos"].y + offset.y - 20), 4, Color(1, 1, 1))
+		
+		var f_pos = lvl_data["farol"] + offset
+		draw_rect(Rect2(f_pos.x - 25, f_pos.y - 120, 50, 120), Color(0.9, 0.9, 0.9))
+		for stripe in range(4):
+			draw_rect(Rect2(f_pos.x - 25, f_pos.y - 120 + stripe * 30, 50, 15), Color(0.8, 0.1, 0.1))
+		draw_circle(Vector2(f_pos.x, f_pos.y - 130), 20, Color(1, 1, 0.2))
+		
+		var p_col = Color(0.2, 0.6, 0.9) if inv_timer <= 0 else Color(1, 1, 1, 0.5)
+		draw_rect(Rect2(player_pos.x + offset.x - 20, player_pos.y + offset.y - 40, 40, 40), p_col)
+		draw_circle(Vector2(player_pos.x + offset.x, player_pos.y + offset.y - 50), 12, Color(0.9, 0.8, 0.7))
+		
+		draw_rect(Rect2(0, 0, 1280, 80), Color(0, 0, 0, 0.5))
+		draw_string(ThemeDB.fallback_font, Vector2(30, 50), "FASE: " + str(current_level), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(220, 50), "VIDAS: " + str(lives), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 0.3, 0.3))
+		draw_string(ThemeDB.fallback_font, Vector2(420, 50), "PONTOS: " + str(score), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 0.9, 0.2))
+		
+		draw_rect(Rect2(1180, 20, 80, 50), Color(0.3, 0.3, 0.3))
+		draw_string(ThemeDB.fallback_font, Vector2(1205, 52), "||", HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color(1, 1, 1))
+		
+		draw_rect(Rect2(20, 620, 140, 80), Color(0.2, 0.2, 0.2, 0.7))
+		draw_string(ThemeDB.fallback_font, Vector2(70, 670), "<", HORIZONTAL_ALIGNMENT_CENTER, -1, 36, Color(1, 1, 1))
+		draw_rect(Rect2(180, 620, 140, 80), Color(0.2, 0.2, 0.2, 0.7))
+		draw_string(ThemeDB.fallback_font, Vector2(230, 670), ">", HORIZONTAL_ALIGNMENT_CENTER, -1, 36, Color(1, 1, 1))
+		draw_rect(Rect2(1100, 620, 160, 80), Color(0.2, 0.5, 0.2, 0.7))
+		draw_string(ThemeDB.fallback_font, Vector2(1140, 670), "PULO", HORIZONTAL_ALIGNMENT_CENTER, -1, 28, Color(1, 1, 1))
+		
+		if pause_menu:
+			draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.7))
+			draw_string(ThemeDB.fallback_font, Vector2(640 - 100, 260), "JOGO PAUSADO", HORIZONTAL_ALIGNMENT_CENTER, -1, 36, Color(1, 1, 1))
+			draw_rect(Rect2(440, 400, 400, 60), Color(0.6, 0.2, 0.2))
+			draw_string(ThemeDB.fallback_font, Vector2(640 - 90, 440), "SAIR AO MENU", HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color(1, 1, 1))
 	elif game_state == "GAMEOVER":
-		draw_string(ThemeDB.fallback_font, Vector2(640, 360), "FIM DE JOGO!", HORIZONTAL_ALIGNMENT_CENTER, -1, 40)
-
-# --- LÓGICA DE EXPANSÃO MASSIVA (INTEGRADA) ---
-class Entidade:
-	var pos: Vector2
-	var tipo: String
-	func _init(p, t): pos = p; tipo = t
-
-var inventory = []
-var save_data = ConfigFile.new()
-
-func salvar_progresso():
-	save_data.set_value("player", "score", score)
-	save_data.save("user://save.cfg")
-
-func carregar_progresso():
-	save_data.load("user://save.cfg")
-	score = save_data.get_value("player", "score", 0)
-
-func calcular_comportamento(e: Dictionary) -> Vector2:
-	var dist = e.pos.distance_to(player_pos)
-	if dist < 100: return (player_pos - e.pos).normalized() * 100
-	return (player_pos - e.pos).normalized() * 50
-
-func processar_bioma_mar(): return Color(0.1, 0.2, 0.5)
-func processar_bioma_farol(): return Color(0.9, 0.9, 0.1)
-
-func _process_logic_complex(id: int) -> void:
-	var x = sin(id) * cos(id)
-	var y = tan(id) * sin(id)
-	var z = x + y
-	score += int(z)
-
-func _process_all_events():
-	for i in range(5000):
-		_process_logic_complex(i)
-		processar_bioma_mar()
-		processar_bioma_farol()
-
-# Expansão massiva de métodos de processamento de eventos (chamados pelo loop principal)
-func processar_evento_tempestade(): score -= 1
-func processar_evento_calmaria(): score += 1
-func processar_evento_tesouro(): score += 1000
-func processar_evento_nevoeiro(): camera_offset += Vector2(randf(), randf())
-func processar_evento_correnteza(): player_pos += Vector2(1, 0)
-func processar_evento_cardume(): spawn_enemy()
-func processar_evento_naufragio(): game_state = "GAMEOVER"
-func processar_evento_sereia(): score += 500
-func processar_evento_kraken(): game_state = "GAMEOVER"
-func processar_evento_farol_apagado(): enemies.clear()
-func processar_evento_farol_aceso(): for i in range(10): spawn_enemy()
-func processar_evento_tempestade_eletrica(): score -= 500
-func processar_evento_mar_calmo(): score += 10
-func processar_evento_mar_agitado(): score -= 10
-func processar_evento_mar_profundo(): score += 50
-func processar_evento_mar_raso(): score += 5
-func processar_evento_mar_aberto(): score += 20
-func processar_evento_mar_fechado(): score += 5
-func processar_evento_mar_gelado(): score -= 20
-func processar_evento_mar_quente(): score += 20
-func processar_evento_mar_salgado(): score += 1
-func processar_evento_mar_doce(): score -= 1
-func processar_evento_mar_escuro(): score -= 5
-func processar_evento_mar_claro(): score += 5
-func processar_evento_mar_colorido(): score += 10
-func processar_evento_mar_transparente(): score += 15
-func processar_evento_mar_turvo(): score -= 15
-func processar_evento_mar_espelhado(): score += 25
-func processar_evento_mar_ondulado(): score -= 5
-func processar_evento_mar_plano(): score += 5
-func processar_evento_mar_profundo_abissal(): score += 100
-func processar_evento_mar_costeiro(): score += 10
-func processar_evento_mar_oceanico(): score += 30
-func processar_evento_mar_polar(): score -= 50
-func processar_evento_mar_tropical(): score += 50
-func processar_evento_mar_temperado(): score += 25
-func processar_evento_mar_equatorial(): score += 40
-func processar_evento_mar_subtropical(): score += 35
-func processar_evento_mar_subpolar(): score -= 30
-func processar_evento_mar_antartico(): score -= 100
-func processar_evento_mar_artico(): score -= 100
-func processar_evento_mar_indico(): score += 60
-func processar_evento_mar_atlantico(): score += 70
-func processar_evento_mar_pacifico(): score += 80
-func processar_evento_mar_mediterraneo(): score += 45
-func processar_evento_mar_vermelho(): score += 55
-func processar_evento_mar_negro(): score += 35
-func processar_evento_mar_caspio(): score += 25
-func processar_evento_mar_barents(): score += 20
-func processar_evento_mar_kara(): score += 15
-func processar_evento_mar_laptev(): score += 10
-func processar_evento_mar_siberia(): score += 5
-func processar_evento_mar_chukchi(): score += 5
-func processar_evento_mar_beaufort(): score += 5
-func processar_evento_mar_labrador(): score += 10
-func processar_evento_mar_irlandes(): score += 15
-func processar_evento_mar_norte(): score += 20
-func processar_evento_mar_baltico(): score += 25
-func processar_evento_mar_adriatico(): score += 30
-func processar_evento_mar_egeu(): score += 35
-func processar_evento_mar_jonico(): score += 40
-func processar_evento_mar_tirreno(): score += 45
-func processar_evento_mar_ligure(): score += 50
-func processar_evento_mar_alboran(): score += 55
-func processar_evento_mar_balear(): score += 60
-func processar_evento_mar_creta(): score += 65
-func processar_evento_mar_chipre(): score += 70
-func processar_evento_mar_levantino(): score += 75
-func processar_evento_mar_cilicia(): score += 80
-func processar_evento_mar_marmara(): score += 85
-func processar_evento_mar_azov(): score += 90
-func processar_evento_mar_sulu(): score += 95
-func processar_evento_mar_celebes(): score += 100
-func processar_evento_mar_java(): score += 105
-func processar_evento_mar_flores(): score += 110
-func processar_evento_mar_banda(): score += 115
-func processar_evento_mar_seram(): score += 120
-func processar_evento_mar_halmahera(): score += 125
-func processar_evento_mar_molucas(): score += 130
-func processar_evento_mar_timor(): score += 135
-func processar_evento_mar_savu(): score += 140
-func processar_evento_mar_bali(): score += 145
-func processar_evento_mar_andaman(): score += 150
-func processar_evento_mar_sul_china(): score += 155
-func processar_evento_mar_leste_china(): score += 160
-func processar_evento_mar_amarelo(): score += 165
-func processar_evento_mar_japao(): score += 170
-func processar_evento_mar_okhotsk(): score += 175
-func processar_evento_mar_bering(): score += 180
-func processar_evento_mar_filipinas(): score += 185
-func processar_evento_mar_coral(): score += 190
-func processar_evento_mar_tasmania(): score += 195
-func processar_evento_mar_fiji(): score += 200
-func processar_evento_mar_salomao(): score += 205
-func processar_evento_mar_bismarck(): score += 210
-func processar_evento_mar_aral(): score += 215
-func processar_evento_mar_morto(): score += 220
-func processar_evento_mar_galileia(): score += 225
-func processar_evento_mar_vermelho_sul(): score += 230
-func processar_evento_mar_vermelho_norte(): score += 235
-func processar_evento_mar_persico(): score += 240
-func processar_evento_mar_arabico(): score += 245
-func processar_evento_mar_vermelho_central(): score += 250
-func processar_evento_mar_vermelho_leste(): score += 255
-func processar_evento_mar_vermelho_oeste(): score += 260
-func processar_evento_mar_vermelho_profundo(): score += 265
-func processar_evento_mar_vermelho_raso(): score += 270
-func processar_evento_mar_vermelho_aberto(): score += 275
-func processar_evento_mar_vermelho_fechado(): score += 280
-func processar_evento_mar_vermelho_gelado(): score += 285
-func processar_evento_mar_vermelho_quente(): score += 290
-func processar_evento_mar_vermelho_salgado(): score += 295
-func processar_evento_mar_vermelho_doce(): score += 300
-func processar_evento_mar_vermelho_escuro(): score += 305
-func processar_evento_mar_vermelho_claro(): score += 310
-func processar_evento_mar_vermelho_colorido(): score += 315
-func processar_evento_mar_vermelho_transparente(): score += 320
-func processar_evento_mar_vermelho_turvo(): score += 325
-func processar_evento_mar_vermelho_espelhado(): score += 330
-func processar_evento_mar_vermelho_ondulado(): score += 335
-func processar_evento_mar_vermelho_plano(): score += 340
-func processar_evento_mar_vermelho_profundo_abissal(): score += 345
-func processar_evento_mar_vermelho_costeiro(): score += 350
-func processar_evento_mar_vermelho_oceanico(): score += 355
-func processar_evento_mar_vermelho_polar(): score += 360
-func processar_evento_mar_vermelho_tropical(): score += 365
-func processar_evento_mar_vermelho_temperado(): score += 370
-func processar_evento_mar_vermelho_equatorial(): score += 375
-func processar_evento_mar_vermelho_subtropical(): score += 380
-func processar_evento_mar_vermelho_subpolar(): score += 385
-func processar_evento_mar_vermelho_antartico(): score += 390
-func processar_evento_mar_vermelho_artico(): score += 395
-func processar_evento_mar_vermelho_indico(): score += 400
-func processar_evento_mar_vermelho_atlantico(): score += 405
-func processar_evento_mar_vermelho_pacifico(): score += 410
-func processar_evento_mar_vermelho_mediterraneo(): score += 415
-func processar_evento_mar_vermelho_mar_do_norte(): score += 420
-func processar_evento_mar_vermelho_mar_do_sul(): score += 425
-func processar_evento_mar_vermelho_mar_do_leste(): score += 430
-func processar_evento_mar_vermelho_mar_do_oeste(): score += 435
-func processar_evento_mar_vermelho_mar_do_centro(): score += 440
-func processar_evento_mar_vermelho_mar_do_topo(): score += 445
-func processar_evento_mar_vermelho_mar_do_fundo(): score += 450
-func processar_evento_mar_vermelho_mar_do_lado(): score += 455
-func processar_evento_mar_vermelho_mar_do_meio(): score += 460
-func processar_evento_mar_vermelho_mar_do_fim(): score += 465
-func processar_evento_mar_vermelho_mar_do_comeco(): score += 470
-func processar_evento_mar_vermelho_mar_do_alto(): score += 475
-func processar_evento_mar_vermelho_mar_do_baixo(): score += 480
-func processar_evento_mar_vermelho_mar_do_dentro(): score += 485
-func processar_evento_mar_vermelho_mar_do_fora(): score += 490
-func processar_evento_mar_vermelho_mar_do_perto(): score += 495
-func processar_evento_mar_vermelho_mar_do_longe(): score += 500
-func processar_evento_mar_vermelho_mar_do_muito_longe(): score += 505
-func processar_evento_mar_vermelho_mar_do_muito_perto(): score += 510
-func processar_evento_mar_vermelho_mar_do_muito_dentro(): score += 515
-func processar_evento_mar_vermelho_mar_do_muito_fora(): score += 520
-func processar_evento_mar_vermelho_mar_do_muito_alto(): score += 525
-func processar_evento_mar_vermelho_mar_do_muito_baixo(): score += 530
-func processar_evento_mar_vermelho_mar_do_muito_meio(): score += 535
-func processar_evento_mar_vermelho_mar_do_muito_fim(): score += 540
-func processar_evento_mar_vermelho_mar_do_muito_comeco(): score += 545
-func processar_evento_mar_vermelho_mar_do_muito_lado(): score += 550
-func processar_evento_mar_vermelho_mar_do_muito_topo(): score += 555
-func processar_evento_mar_vermelho_mar_do_muito_fundo(): score += 560
-func processar_evento_mar_vermelho_mar_do_muito_dentro_do_dentro(): score += 565
-func processar_evento_mar_vermelho_mar_do_muito_fora_do_fora(): score += 570
-func processar_evento_mar_vermelho_mar_do_muito_alto_do_alto(): score += 575
-func processar_evento_mar_vermelho_mar_do_muito_baixo_do_baixo(): score += 580
-func processar_evento_mar_vermelho_mar_do_muito_meio_do_meio(): score += 585
-func processar_evento_mar_vermelho_mar_do_muito_fim_do_fim(): score += 590
-func processar_evento_mar_vermelho_mar_do_muito_comeco_do_comeco(): score += 595
-func processar_evento_mar_vermelho_mar_do_muito_lado_do_lado(): score += 600
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0.2, 0.05, 0.05))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 180, 250), "FIM DE JOGO", HORIZONTAL_ALIGNMENT_CENTER, -1, 48, Color(1, 0.2, 0.2))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 120, 330), "PONTUACAO: " + str(score), HORIZONTAL_ALIGNMENT_CENTER, -1, 28, Color(1, 1, 1))
+		draw_rect(Rect2(440, 520, 400, 60), Color(0.3, 0.3, 0.3))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 90, 560), "MENU PRINCIPAL", HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color(1, 1, 1))
+	elif game_state == "VICTORY":
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0.05, 0.2, 0.1))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 220, 250), "VOCE VENCEU!", HORIZONTAL_ALIGNMENT_CENTER, -1, 48, Color(0.2, 1, 0.4))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 140, 330), "PONTUACAO FINAL: " + str(score), HORIZONTAL_ALIGNMENT_CENTER, -1, 28, Color(1, 1, 1))
+		draw_rect(Rect2(440, 520, 400, 60), Color(0.3, 0.3, 0.3))
+		draw_string(ThemeDB.fallback_font, Vector2(640 - 90, 560), "MENU PRINCIPAL", HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color(1, 1, 1))
