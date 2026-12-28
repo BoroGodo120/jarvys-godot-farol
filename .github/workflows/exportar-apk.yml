@@ -1,0 +1,30 @@
+name: Exportar APK Godot
+on: [push, workflow_dispatch]
+permissions: { contents: write }
+jobs:
+  export-android:
+    runs-on: ubuntu-latest
+    container: { image: barichello/godot-ci:4.5 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Preparar templates
+        run: |
+          mkdir -v -p ~/.local/share/godot/export_templates/
+          mv /root/.local/share/godot/export_templates/4.5.stable ~/.local/share/godot/export_templates/4.5.stable || true
+          mkdir -v -p ~/.config/ && mv /root/.config/godot ~/.config/godot || true
+      - name: Validar e importar (headless)
+        run: |
+          godot --headless --path . --import > /tmp/import.log 2>&1 || true; cat /tmp/import.log
+          for f in $(find . -name '*.gd' -not -path './.godot/*'); do echo "checando $f"; godot --headless --check-only --script res://${f#./} > /tmp/check.log 2>&1 || true; cat /tmp/check.log; if grep -q 'SCRIPT ERROR|Parse Error' /tmp/check.log; then echo 'SINTAXE GDSCRIPT QUEBRADA'; exit 1; fi; done
+          timeout 30 godot --headless --path . --quit-after 120 > /tmp/smoke.log 2>&1 || true; cat /tmp/smoke.log; if grep -q 'SCRIPT ERROR|Parse Error' /tmp/smoke.log; then echo 'SMOKE TEST QUEBROU'; exit 1; fi
+      - name: Exportar APK debug
+        run: |
+          mkdir -v -p build/android
+          godot --headless --verbose --export-debug "Android" build/android/jogo.apk
+          ls -lh build/android/jogo.apk
+      - name: Publicar APK na Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: apk-${{ github.run_number }}
+          name: APK ${{ github.run_number }}
+          files: build/android/jogo.apk
