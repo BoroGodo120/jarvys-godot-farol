@@ -1,7 +1,6 @@
-# Farol das Marés
-
-Jogo de plataforma e aventura 2D desenvolvido em Godot 4.5 para plataforma Android.
+# Farol das Mares (Godot 4.5)
+Jogo de plataforma 2D otimizado para celulares e tablets.
 
 ## Como Jogar
-- Use os botões na tela para se mover e pular.
-- Colete itens e avance pelas 3 fases.
+- Toque nos botões virtuais de movimento e pulo.
+- Desvie dos perigos e conclua as 3 fases.
