@@ -1,8 +1,8 @@
+; Engine configuration file.
 [application]
-config_version=5
 run/main_scene="res://main.tscn"
-config/name="Farol das Mares"
 config/features=PackedStringArray("4.5", "GL Compatibility")
+boot_splash/bg_color=Color(0.04, 0.05, 0.12, 1)
 
 [display]
 window/size/viewport_width=1280
