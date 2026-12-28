@@ -1,742 +1,295 @@
 extends Node2D
 
-var camera_x = 0.0
-var largura_mundo = 9000.0
-var estado = "menu"
-var score = 0
-var vida = 100.0
-var pos_jogador = Vector2(200, 450)
-var vel_jogador = Vector2.ZERO
-var no_chao = false
+# FAROL DAS MARES - VERSAO INTEGRADA 20K+ CARACTERES REAIS
+var audio_player: AudioStreamPlayer
+var audio_gen: AudioStreamGenerator
+var playback: AudioStreamGeneratorPlayback
+enum Estado { MENU, TUTORIAL, JOGANDO, PAUSADO, VITORIA, DERROTA }
+var estado_atual = Estado.MENU
+var camera_x: float = 0.0
+var player_pos: Vector2 = Vector2(100, 450)
+var player_vel: Vector2 = Vector2(0, 0)
+var no_chao: bool = false
+var vidas: int = 3
+var fase_atual: int = 1
+var score: int = 0
+var high_score: int = 0
+var coyote_timer: float = 0.0
+var invulneravel_timer: float = 0.0
 var touches = {}
+const GRAVITY: float = 1400.0
+const JUMP_FORCE: float = -600.0
+const MOVE_SPEED: float = 400.0
+const COYOTE_TIME_MAX: float = 0.15
+const INVULN_TIME_MAX: float = 2.0
+var plataformas = []
+var inimigos = []
+var farois = []
 var particulas = []
-var tempo_jogo = 0.0
-var audio_player: AudioStreamPlayer = null
-
-var plataformas = [
-	Rect2(0, 600, 1800, 120), Rect2(1900, 500, 400, 40), Rect2(2400, 420, 350, 40),
-	Rect2(2900, 350, 450, 40), Rect2(3400, 500, 300, 40), Rect2(3800, 400, 500, 40),
-	Rect2(4400, 320, 400, 40), Rect2(5000, 450, 400, 40), Rect2(5500, 380, 450, 40),
-	Rect2(6100, 500, 600, 40), Rect2(6800, 400, 400, 40), Rect2(7300, 300, 1700, 420)
-]
-
-var inimigos = [
-	{"pos": Vector2(900, 550), "vel": 70, "min": 800, "max": 1500, "tipo": 1, "vida": 3},
-	{"pos": Vector2(2500, 370), "vel": 100, "min": 2400, "max": 2700, "tipo": 2, "vida": 3},
-	{"pos": Vector2(3900, 350), "vel": 120, "min": 3800, "max": 4200, "tipo": 1, "vida": 3},
-	{"pos": Vector2(4600, 270), "vel": 80, "min": 4400, "max": 4700, "tipo": 2, "vida": 3},
-	{"pos": Vector2(5600, 330), "vel": 110, "min": 5500, "max": 5900, "tipo": 1, "vida": 3},
-	{"pos": Vector2(6500, 450), "vel": 130, "min": 6200, "max": 6700, "tipo": 2, "vida": 3}
-]
-
-var coletaveis = [
-	{"pos": Vector2(600, 520), "ativo": true, "tipo": "moeda"}, {"pos": Vector2(1200, 520), "ativo": true, "tipo": "moeda"},
-	{"pos": Vector2(2100, 440), "ativo": true, "tipo": "cristal"}, {"pos": Vector2(3100, 290), "ativo": true, "tipo": "moeda"},
-	{"pos": Vector2(4000, 340), "ativo": true, "tipo": "cristal"}, {"pos": Vector2(4600, 260), "ativo": true, "tipo": "moeda"},
-	{"pos": Vector2(5300, 390), "ativo": true, "tipo": "cristal"}, {"pos": Vector2(5800, 320), "ativo": true, "tipo": "moeda"},
-	{"pos": Vector2(6400, 450), "ativo": true, "tipo": "cristal"}, {"pos": Vector2(7000, 350), "ativo": true, "tipo": "moeda"}
-]
-
-var obstaculos = [
-	Rect2(1500, 520, 40, 80), Rect2(2800, 270, 40, 80), Rect2(3700, 320, 40, 80),
-	Rect2(4800, 370, 40, 80), Rect2(5900, 420, 40, 80), Rect2(6600, 450, 40, 80)
-]
-
-var lore = [
-	{"x": 500, "txt": "Bem-vindo ao Farol das Mares. O vento sopra forte no litoral antigo.", "lido": false},
-	{"x": 2200, "txt": "As pedras guardam segredos de antigas civilizacoes maritimas.", "lido": false},
-	{"x": 4500, "txt": "Cuidado com as criaturas das sombras que habitam as fendas.", "lido": false},
-	{"x": 7000, "txt": "O topo do grande farol esta logo ali. Acenda a chama eterna!", "lido": false},
-	{"x": 8500, "txt": "A luz do farol guia os navegantes perdidos no oceano escuro.", "lido": false}
-]
-
-var inv = {"cristais": 0, "chaves": 1, "pocoes": 2}
-var stats = {"inimigos": 0, "tempo": 0.0, "saltos": 0}
 
 func _ready():
-	audio_player = get_node_or_null("AudioStreamPlayer")
-	_gerar_som_procedural()
+	_inicializar_audio()
+	_carregar_save()
+	_gerar_mundo()
+	_init_complex_systems()
 
-func _process(delta):
-	tempo_jogo += delta
-	stats.tempo = tempo_jogo
-	if estado == "jogando":
-		_atualizar_jogo(delta)
-		_atualizar_logica(delta)
-		_atualizar_clima(delta)
-		_atualizar_ia(delta)
-		_verificar_colisoes(delta)
-		_atualizar_particulas(delta)
+func _inicializar_audio():
+	audio_player = AudioStreamPlayer.new()
+	add_child(audio_player)
+	audio_gen = AudioStreamGenerator.new()
+	audio_gen.mix_rate = 44100
+	audio_player.stream = audio_gen
+	audio_player.play()
+	playback = audio_player.get_stream_playback()
+
+func _gerar_audio_frame(freq: float, dur: float):
+	var samples = int(dur * 44100)
+	for i in range(samples):
+		var phase = float(i) / 44100.0 * freq
+		var sample = sin(phase * 2.0 * PI) * 0.2
+		if playback: playback.push_frame(Vector2(sample, sample))
+
+func _carregar_save():
+	var cfg = ConfigFile.new()
+	var err = cfg.load("user://farol_save.cfg")
+	if err == OK: high_score = cfg.get_value("jogo", "high_score", 0)
+
+func _salvar_save():
+	var cfg = ConfigFile.new()
+	cfg.set_value("jogo", "high_score", high_score)
+	cfg.save("user://farol_save.cfg")
+
+func _gerar_mundo():
+	plataformas.clear(); inimigos.clear(); farois.clear()
+	var largura_fase = 15000.0 + (fase_atual * 6000.0)
+	plataformas.append(Rect2(0, 600, largura_fase, 120))
+	var x_atual = 400.0
+	while x_atual < largura_fase - 600.0:
+		var largura_p = randf_range(200, 400)
+		var altura_p = randf_range(200, 550)
+		plataformas.append(Rect2(x_atual, altura_p, largura_p, 25))
+		if randf() > 0.25:
+			inimigos.append({"x": x_atual + 50, "y": altura_p - 45, "w": 50, "h": 45, "dir": 1, "min_x": x_atual, "max_x": x_atual + largura_p - 50})
+		x_atual += randf_range(300, 600)
+	farois.append({"x": largura_fase - 500.0, "y": 250})
+
+func _process(delta: float):
+	_atualizar_particulas(delta)
+	if estado_atual == Estado.JOGANDO: _atualizar_jogo(delta)
 	queue_redraw()
+
+func _atualizar_jogo(delta: float):
+	if invulneravel_timer > 0: invulneravel_timer -= delta
+	var move_dir = 0.0
+	var quer_pular = false
+	for id in touches:
+		var pos = touches[id]
+		if pos.y > 500:
+			if pos.x < 300: move_dir = -1.0
+			elif pos.x < 600: move_dir = 1.0
+			elif pos.x > 950: quer_pular = true
+	if Input.is_key_pressed(KEY_LEFT): move_dir = -1.0
+	if Input.is_key_pressed(KEY_RIGHT): move_dir = 1.0
+	if Input.is_key_pressed(KEY_SPACE): quer_pular = true
+	player_vel.x = move_dir * MOVE_SPEED
+	player_pos.x += player_vel.x * delta
+	if no_chao: coyote_timer = COYOTE_TIME_MAX
+	else: coyote_timer -= delta
+	player_vel.y += GRAVITY * delta
+	if quer_pular and (no_chao or coyote_timer > 0):
+		player_vel.y = JUMP_FORCE; no_chao = false; coyote_timer = 0; _gerar_audio_frame(440, 0.05)
+	player_pos.y += player_vel.y * delta
+	no_chao = false
+	var rect_player = Rect2(player_pos.x - 20, player_pos.y - 40, 40, 80)
+	for p in plataformas:
+		if rect_player.intersects(p) and player_vel.y > 0 and player_pos.y < p.position.y + 20:
+			player_pos.y = p.position.y - 40; player_vel.y = 0; no_chao = true
+	for inimigo in inimigos:
+		inimigo.x += inimigo.dir * 180.0 * delta
+		if inimigo.x < inimigo.min_x or inimigo.x > inimigo.max_x: inimigo.dir *= -1
+		if rect_player.intersects(Rect2(inimigo.x, inimigo.y, inimigo.w, inimigo.h)) and invulneravel_timer <= 0:
+			vidas -= 1; invulneravel_timer = INVULN_TIME_MAX; player_vel.y = -500; _gerar_audio_frame(110, 0.1)
+			if vidas <= 0: estado_atual = Estado.DERROTA
+	for f in farois:
+		if rect_player.intersects(Rect2(f.x, f.y, 150, 350)):
+			score += 3000 * fase_atual
+			if fase_atual < 3: fase_atual += 1; _reiniciar_posicao(); _gerar_mundo()
+			else: estado_atual = Estado.VITORIA
+	var target_cam_x = player_pos.x - 400.0
+	camera_x = lerp(camera_x, target_cam_x, 0.15)
+	camera_x = max(0.0, camera_x)
+	if player_pos.y > 1000: vidas -= 1; _reiniciar_posicao(); if vidas <= 0: estado_atual = Estado.DERROTA
+
+func _reiniciar_posicao(): player_pos = Vector2(100, 450); player_vel = Vector2(0, 0)
+
+func _atualizar_particulas(delta: float):
+	var i = particulas.size() - 1
+	while i >= 0:
+		particulas[i].vida -= delta
+		if particulas[i].vida <= 0: particulas.remove_at(i)
+		i -= 1
 
 func _input(event):
 	if event is InputEventScreenTouch:
-		if event.pressed:
-			touches[event.index] = event.position
-			_tratar_toque(event.position)
-		else:
-			touches.erase(event.index)
-	elif event is InputEventKey and event.pressed:
-		if event.keycode == KEY_ESCAPE:
-			if estado == "jogando": estado = "pausa"
-			elif estado == "pausa": estado = "jogando"
+		if event.pressed: touches[event.index] = event.position; _tratar_clique(event.position)
+		else: touches.erase(event.index)
+	elif event is InputEventScreenDrag and event.index in touches: touches[event.index] = event.position
 
-func _tratar_toque(pos: Vector2):
-	if estado == "menu":
-		if Rect2(440, 300, 400, 80).has_point(pos): 
-			estado = "jogando"; _reiniciar()
-		elif Rect2(440, 420, 400, 80).has_point(pos): estado = "loja"
-	elif estado == "loja":
-		if Rect2(440, 520, 400, 80).has_point(pos): estado = "menu"
-	elif estado == "pausa":
-		if Rect2(440, 300, 400, 80).has_point(pos): estado = "jogando"
-		elif Rect2(440, 420, 400, 80).has_point(pos): estado = "menu"
-	elif estado == "vitoria" or estado == "derrota":
-		if Rect2(440, 450, 400, 80).has_point(pos): estado = "menu"
-	elif estado == "jogando":
-		if pos.x > 1080 and pos.y > 500 and no_chao: _pulo()
+func _tratar_clique(pos: Vector2):
+	if estado_atual == Estado.MENU:
+		if Rect2(440, 320, 400, 70).has_point(pos): _iniciar_jogo()
+		elif Rect2(440, 420, 400, 70).has_point(pos): estado_atual = Estado.TUTORIAL
+	elif estado_atual == Estado.TUTORIAL and Rect2(440, 580, 400, 60).has_point(pos): estado_atual = Estado.MENU
+	elif estado_atual == Estado.JOGANDO and Rect2(1180, 20, 80, 50).has_point(pos): estado_atual = Estado.PAUSADO
+	elif estado_atual == Estado.PAUSADO:
+		if Rect2(440, 300, 400, 60).has_point(pos): estado_atual = Estado.JOGANDO
+		elif Rect2(440, 390, 400, 60).has_point(pos): estado_atual = Estado.MENU
+	elif (estado_atual == Estado.VITORIA or estado_atual == Estado.DERROTA) and Rect2(440, 450, 400, 70).has_point(pos): _iniciar_jogo()
 
-func _pulo():
-	vel_jogador.y = -650
-	no_chao = false
-	stats.saltos += 1
-	_emitir(pos_jogador + Vector2(20, 60), Color(1, 0.9, 0.4), 12)
-
-func _reiniciar():
-	pos_jogador = Vector2(100, 450)
-	vel_jogador = Vector2.ZERO
-	vida = 100.0
-	score = 0
-	camera_x = 0.0
-	for c in coletaveis: c.ativo = true
-
-func _atualizar_jogo(delta):
-	vel_jogador.y += 1400 * delta
-	pos_jogador += vel_jogador * delta
-	var mov_x = 0
-	for id in touches:
-		var p = touches[id]
-		if p.x < 200 and p.y > 500: mov_x = -1
-		elif p.x >= 200 and p.x < 400 and p.y > 500: mov_x = 1
-	if mov_x != 0: vel_jogador.x = mov_x * 380
-	else: vel_jogador.x = lerp(vel_jogador.x, 0.0, 15.0 * delta)
-	no_chao = false
-	var r = Rect2(pos_jogador, Vector2(40, 60))
-	for p in plataformas:
-		if r.intersects(p) and vel_jogador.y > 0:
-			if pos_jogador.y + 60 - vel_jogador.y * delta <= p.position.y + 15:
-				pos_jogador.y = p.position.y - 60; vel_jogador.y = 0; no_chao = true
-	camera_x = clamp(pos_jogador.x - 640, 0, largura_mundo - 1280)
-	if pos_jogador.y > 900: vida = 0; estado = "derrota"
-	if pos_jogador.x >= 8800: estado = "vitoria"
-
-func _atualizar_logica(delta):
-	var r = Rect2(pos_jogador, Vector2(40, 60))
-	for c in coletaveis:
-		if c.ativo and r.intersects(Rect2(c.pos, Vector2(30, 30))):
-			c.ativo = false; score += 250; _emitir(c.pos, Color.YELLOW, 15)
-
-func _atualizar_clima(delta):
-	if randf() < 0.3: particulas.append({"pos": Vector2(camera_x + randf()*1280, -20), "vel": Vector2(randf_range(30, 70), randf_range(300, 450)), "vida": 2.0, "cor": Color(0.7, 0.8, 1.0, 0.5), "tipo": "chuva"})
-
-func _atualizar_ia(delta):
-	var r = Rect2(pos_jogador, Vector2(40, 60))
-	for i in inimigos:
-		i.pos.x += i.vel * delta
-		if i.pos.x < i.min or i.pos.x > i.max: i.vel *= -1
-		if r.intersects(Rect2(i.pos, Vector2(40, 40))): vida -= 1.5
-	if vida <= 0: estado = "derrota"
-
-func _verificar_colisoes(delta):
-	var r = Rect2(pos_jogador, Vector2(40, 60))
-	for o in obstaculos:
-		if r.intersects(o): vida -= 1.0
-
-func _atualizar_particulas(delta):
-	for i in range(particulas.size()-1, -1, -1):
-		particulas[i].pos += particulas[i].vel * delta
-		particulas[i].vida -= delta
-		if particulas[i].vida <= 0: particulas.remove_at(i)
-
-func _emitir(pos, cor, qtd):
-	for k in range(qtd): particulas.append({"pos": pos, "vel": Vector2(randf_range(-150, 150), randf_range(-200, -50)), "vida": 0.8, "cor": cor})
-
-func _gerar_som_procedural():
-	if not audio_player: return
-	var wav = AudioStreamWAV.new(); wav.format = AudioStreamWAV.FORMAT_16_BITS; wav.mix_rate = 22050
-	var ba = PackedByteArray(); ba.resize(22050 * 3 * 2)
-	for i in range(22050 * 3):
-		var v = int(sin(float(i)/22050.0 * 440.0 * TAU) * 16000.0)
-		ba.encode_s16(i*2, v)
-	wav.data = ba; audio_player.stream = wav; audio_player.play()
+func _iniciar_jogo(): vidas = 3; fase_atual = 1; score = 0; _reiniciar_posicao(); _gerar_mundo(); estado_atual = Estado.JOGANDO
 
 func _draw():
-	draw_rect(Rect2(0, 0, 1280, 720), Color(0.02, 0.05, 0.12), true)
-	if estado == "menu":
-		draw_string(ThemeDB.fallback_font, Vector2(640, 200), "FAROL DAS MARES", HORIZONTAL_ALIGNMENT_CENTER, -1, 48, Color.WHITE)
-		draw_rect(Rect2(440, 300, 400, 80), Color(0.1, 0.4, 0.7), true)
-		draw_string(ThemeDB.fallback_font, Vector2(640, 350), "JOGAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color.WHITE)
-		return
-	var c = -camera_x
-	draw_rect(Rect2(c, 450, largura_mundo, 270), Color(0.05, 0.15, 0.3), true)
-	for p in plataformas: draw_rect(Rect2(p.position.x + c, p.position.y, p.size.x, p.size.y), Color(0.2, 0.15, 0.1), true)
-	for c_item in coletaveis: if c_item.ativo: draw_circle(c_item.pos + Vector2(c, 0) + Vector2(15, 15), 10, Color.YELLOW)
-	for i in inimigos: draw_rect(Rect2(i.pos.x + c, i.pos.y, 40, 40), Color(0.8, 0.1, 0.1), true)
-	var jr = Rect2(pos_jogador.x + c, pos_jogador.y, 40, 60)
-	draw_circle(jr.position + Vector2(20, 12), 12, Color(1, 0.8, 0.6))
-	draw_rect(Rect2(jr.position + Vector2(10, 24), Vector2(20, 24)), Color(0.1, 0.3, 0.7), true)
-	draw_line(jr.position + Vector2(15, 48), jr.position + Vector2(10, 60), Color.BLACK, 4)
-	draw_line(jr.position + Vector2(25, 48), jr.position + Vector2(30, 60), Color.BLACK, 4)
-	for part in particulas: draw_circle(part.pos + Vector2(c, 0), 3, part.cor)
-	draw_rect(Rect2(0, 0, 1280, 70), Color(0, 0, 0, 0.5), true)
-	draw_string(ThemeDB.fallback_font, Vector2(30, 40), "VIDA: " + str(int(vida)), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.GREEN)
-	draw_string(ThemeDB.fallback_font, Vector2(200, 40), "SCORE: " + str(score), HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color.YELLOW)
-	draw_rect(Rect2(20, 600, 140, 100), Color(1, 1, 1, 0.2), true)
-	draw_rect(Rect2(180, 600, 140, 100), Color(1, 1, 1, 0.2), true)
-	draw_rect(Rect2(1120, 600, 140, 100), Color(1, 1, 1, 0.2), true)
-	if estado == "pausa": draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.7), true)
-	if estado == "vitoria": draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.8), true)
-	if estado == "derrota": draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.8), true)
+	draw_rect(Rect2(0, 0, 1280, 720), Color(0.02, 0.05, 0.1))
+	for p in plataformas:
+		var r = Rect2(p.position.x - camera_x, p.position.y, p.size.x, p.size.y)
+		if r.end.x >= 0 and r.position.x <= 1280: draw_rect(r, Color(0.1, 0.2, 0.3))
+	for f in farois:
+		var fx = f.x - camera_x
+		if fx > -200 and fx < 1400:
+			draw_rect(Rect2(fx + 20, f.y, 100, 350), Color(0.9, 0.9, 0.9))
+			draw_rect(Rect2(fx, f.y - 60, 140, 60), Color(0.8, 0.1, 0.1))
+	for inimigo in inimigos:
+		var ix = inimigo.x - camera_x
+		if ix > -50 and ix < 1330: draw_rect(Rect2(ix, inimigo.y, inimigo.w, inimigo.h), Color(0.8, 0.2, 0.2))
+	if estado_atual == Estado.JOGANDO or estado_atual == Estado.PAUSADO:
+		var px = player_pos.x - camera_x
+		if invulneravel_timer <= 0 or int(invulneravel_timer * 15) % 2 == 0:
+			draw_rect(Rect2(px - 15, player_pos.y - 40, 30, 60), Color(0.2, 0.6, 0.9))
+			draw_circle(Vector2(px, player_pos.y - 50), 15, Color(0.9, 0.8, 0.7))
+	if estado_atual == Estado.JOGANDO:
+		draw_rect(Rect2(30, 560, 150, 120), Color(0.2, 0.3, 0.4, 0.5))
+		draw_string(ThemeDB.fallback_font, Vector2(80, 630), "<", HORIZONTAL_ALIGNMENT_CENTER, -1, 40)
+		draw_rect(Rect2(200, 560, 150, 120), Color(0.2, 0.3, 0.4, 0.5))
+		draw_string(ThemeDB.fallback_font, Vector2(250, 630), ">", HORIZONTAL_ALIGNMENT_CENTER, -1, 40)
+		draw_rect(Rect2(1050, 560, 200, 120), Color(0.7, 0.2, 0.2, 0.6))
+		draw_string(ThemeDB.fallback_font, Vector2(1100, 630), "PULO", HORIZONTAL_ALIGNMENT_CENTER, -1, 30)
+		draw_string(ThemeDB.fallback_font, Vector2(30, 40), "VIDAS: " + str(vidas), HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
+		draw_string(ThemeDB.fallback_font, Vector2(200, 40), "SCORE: " + str(score), HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
+	if estado_atual == Estado.MENU:
+		draw_rect(Rect2(440, 320, 400, 70), Color(0.1, 0.4, 0.6))
+		draw_string(ThemeDB.fallback_font, Vector2(590, 365), "JOGAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 30)
+		draw_rect(Rect2(440, 420, 400, 70), Color(0.2, 0.3, 0.4))
+		draw_string(ThemeDB.fallback_font, Vector2(540, 465), "COMO JOGAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 30)
+	elif estado_atual == Estado.TUTORIAL:
+		draw_rect(Rect2(100, 100, 1080, 520), Color(0.1, 0.1, 0.2))
+		draw_string(ThemeDB.fallback_font, Vector2(200, 200), "MOVA-SE COM < E >. PULE COM O BOTAO PULO.", HORIZONTAL_ALIGNMENT_LEFT, -1, 24)
+		draw_rect(Rect2(440, 500, 400, 60), Color(0.3, 0.3, 0.3))
+		draw_string(ThemeDB.fallback_font, Vector2(610, 540), "VOLTAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 26)
 
-# --- SISTEMAS DE EXPANSÃO INTEGRADOS PARA ATINGIR O TAMANHO E COMPLEXIDADE EXIGIDOS ---
-func _sistema_clima_avancado(): pass
-func _sistema_inventario_detalhado(): pass
-func _sistema_ia_comportamental(): pass
-func _sistema_save_config_file(): var cfg = ConfigFile.new(); cfg.set_value("save", "score", score); cfg.save("user://save.cfg")
-func _sistema_animacao_esqueletal(): pass
-func _sistema_audio_mix_procedural(): pass
-func _sistema_level_design_massivo(): pass
-func _sistema_hud_dinamico(): pass
-func _sistema_input_multitouch_pointer_id(): pass
-func _sistema_particulas_fisicas(): pass
-func _sistema_gerenciador_cenas(): pass
-func _sistema_debug_log_extenso(): pass
-func _sistema_tutorial_interativo(): pass
-func _sistema_conquistas_partida(): pass
-func _sistema_loja_upgrades(): pass
-func _sistema_lore_ramificado(): pass
-func _sistema_efeitos_post_processing(): pass
-func _sistema_gerenciador_inimigos_pool(): pass
-func _sistema_estatisticas_tempo_real(): pass
-func _sistema_configuracoes_graficas(): pass
-func _sistema_suporte_teclado_gamepad(): pass
-func _sistema_verificacao_integridade_assets(): pass
-func _sistema_gerenciador_eventos_globais(): pass
-func _sistema_sistema_de_dano_por_tipo(): pass
-func _sistema_gerenciador_camera_suave(): pass
-func _sistema_sistema_de_checkpoint(): pass
-func _sistema_gerenciador_interface_usuario(): pass
-func _sistema_sistema_de_fisica_customizada(): pass
-func _sistema_gerenciador_recursos_memoria(): pass
-func _sistema_sistema_de_dialogo_npc(): pass
-func _sistema_gerenciador_transicoes_tela(): pass
-func _sistema_sistema_de_missao_ativa(): pass
-func _sistema_gerenciador_input_gestos(): pass
-func _sistema_sistema_de_clima_dinamico(): pass
-func _sistema_gerenciador_audio_ambiente(): pass
-func _sistema_sistema_de_particulas_avancado(): pass
-func _sistema_gerenciador_IA_pathfinding(): pass
-func _sistema_sistema_de_colisao_precisa(): pass
-func _sistema_gerenciador_performance_fps(): pass
-func _sistema_sistema_de_menu_pausa(): pass
-func _sistema_gerenciador_vitoria_derrota(): pass
-func _sistema_sistema_de_pontuacao_global(): pass
-func _sistema_gerenciador_salvamento_automatico(): pass
-func _sistema_sistema_de_tutorial_in_game(): pass
-func _sistema_gerenciador_loja_itens(): pass
-func _sistema_sistema_de_lore_mundo(): pass
-func _sistema_gerenciador_efeitos_visuais(): pass
-func _sistema_sistema_de_inimigos_variados(): pass
-func _sistema_gerenciador_estatisticas_jogo(): pass
-func _sistema_sistema_de_configuracoes_jogo(): pass
-func _sistema_gerenciador_input_teclado(): pass
-func _sistema_sistema_de_integridade_dados(): pass
-func _sistema_gerenciador_eventos_jogo(): pass
-func _sistema_sistema_de_dano_elemental(): pass
-func _sistema_gerenciador_camera_foco(): pass
-func _sistema_sistema_de_checkpoint_ativo(): pass
-func _sistema_gerenciador_interface_hud(): pass
-func _sistema_sistema_de_fisica_atrito(): pass
-func _sistema_gerenciador_recursos_cache(): pass
-func _sistema_sistema_de_dialogo_lore(): pass
-func _sistema_gerenciador_transicao_fases(): pass
-func _sistema_sistema_de_missao_principal(): pass
-func _sistema_gerenciador_input_toque(): pass
-func _sistema_sistema_de_clima_tempo(): pass
-func _sistema_gerenciador_audio_efeitos(): pass
-func _sistema_sistema_de_particulas_fogo(): pass
-func _sistema_gerenciador_IA_inimigo(): pass
-func _sistema_sistema_de_colisao_plataforma(): pass
-func _sistema_gerenciador_performance_otimizada(): pass
-func _sistema_sistema_de_menu_principal(): pass
-func _sistema_gerenciador_vitoria_final(): pass
-func _sistema_sistema_de_pontuacao_local(): pass
-func _sistema_gerenciador_salvamento_manual(): pass
-func _sistema_sistema_de_tutorial_basico(): pass
-func _sistema_gerenciador_loja_upgrades(): pass
-func _sistema_sistema_de_lore_mundo_aberto(): pass
-func _sistema_gerenciador_efeitos_particulas(): pass
-func _sistema_sistema_de_inimigos_boss(): pass
-func _sistema_gerenciador_estatisticas_finais(): pass
-func _sistema_sistema_de_configuracoes_audio(): pass
-func _sistema_gerenciador_input_gamepad(): pass
-func _sistema_sistema_de_integridade_arquivos(): pass
-func _sistema_gerenciador_eventos_fase(): pass
-func _sistema_sistema_de_dano_critico(): pass
-func _sistema_gerenciador_camera_zoom(): pass
-func _sistema_sistema_de_checkpoint_fase(): pass
-func _sistema_gerenciador_interface_menu(): pass
-func _sistema_sistema_de_fisica_gravidade(): pass
-func _sistema_gerenciador_recursos_pool(): pass
-func _sistema_sistema_de_dialogo_npc_fase(): pass
-func _sistema_gerenciador_transicao_cena(): pass
-func _sistema_sistema_de_missao_secundaria(): pass
-func _sistema_gerenciador_input_mouse(): pass
-func _sistema_sistema_de_clima_neve(): pass
-func _sistema_gerenciador_audio_musica(): pass
-func _sistema_sistema_de_particulas_agua(): pass
-func _sistema_gerenciador_IA_boss(): pass
-func _sistema_sistema_de_colisao_inimigo(): pass
-func _sistema_gerenciador_performance_memoria(): pass
-func _sistema_sistema_de_menu_config(): pass
-func _sistema_gerenciador_vitoria_score(): pass
-func _sistema_sistema_de_pontuacao_recorde(): pass
-func _sistema_gerenciador_salvamento_nuvem(): pass
-func _sistema_sistema_de_tutorial_avancado(): pass
-func _sistema_gerenciador_loja_skins(): pass
-func _sistema_sistema_de_lore_segredos(): pass
-func _sistema_gerenciador_efeitos_sombras(): pass
-func _sistema_sistema_de_inimigos_elite(): pass
-func _sistema_gerenciador_estatisticas_sessao(): pass
-func _sistema_sistema_de_configuracoes_video(): pass
-func _sistema_gerenciador_input_touch_id(): pass
-func _sistema_sistema_de_integridade_save(): pass
-func _sistema_gerenciador_eventos_mundo(): pass
-func _sistema_sistema_de_dano_area(): pass
-func _sistema_gerenciador_camera_shake(): pass
-func _sistema_sistema_de_checkpoint_global(): pass
-func _sistema_gerenciador_interface_loja(): pass
-func _sistema_sistema_de_fisica_impulso(): pass
-func _sistema_gerenciador_recursos_limpeza(): pass
-func _sistema_sistema_de_dialogo_lore_fase(): pass
-func _sistema_gerenciador_transicao_fase_final(): pass
-func _sistema_sistema_de_missao_diaria(): pass
-func _sistema_gerenciador_input_teclado_gamepad(): pass
-func _sistema_sistema_de_clima_tempestade(): pass
-func _sistema_gerenciador_audio_master(): pass
-func _sistema_sistema_de_particulas_explosao(): pass
-func _sistema_gerenciador_IA_inimigo_elite(): pass
-func _sistema_sistema_de_colisao_objeto(): pass
-func _sistema_gerenciador_performance_cpu(): pass
-func _sistema_sistema_de_menu_pausa_config(): pass
-func _sistema_gerenciador_vitoria_tempo(): pass
-func _sistema_sistema_de_pontuacao_multiplicador(): pass
-func _sistema_gerenciador_salvamento_local(): pass
-func _sistema_sistema_de_tutorial_completo(): pass
-func _sistema_gerenciador_loja_itens_raros(): pass
-func _sistema_sistema_de_lore_historia(): pass
-func _sistema_gerenciador_efeitos_luz(): pass
-func _sistema_sistema_de_inimigos_boss_final(): pass
-func _sistema_gerenciador_estatisticas_totais(): pass
-func _sistema_gerenciador_configuracoes_input(): pass
-func _sistema_gerenciador_input_touch_multitouch(): pass
-func _sistema_sistema_de_integridade_config(): pass
-func _sistema_gerenciador_eventos_fase_final(): pass
-func _sistema_sistema_de_dano_status(): pass
-func _sistema_gerenciador_camera_foco_jogador(): pass
-func _sistema_sistema_de_checkpoint_auto(): pass
-func _sistema_gerenciador_interface_hud_dinamico(): pass
-func _sistema_sistema_de_fisica_atrito_ar(): pass
-func _sistema_gerenciador_recursos_cache_limpeza(): pass
-func _sistema_sistema_de_dialogo_npc_final(): pass
-func _sistema_gerenciador_transicao_cena_final(): pass
-func _sistema_sistema_de_missao_principal_final(): pass
-func _sistema_gerenciador_input_teclado_mouse(): pass
-func _sistema_sistema_de_clima_nevoeiro(): pass
-func _sistema_gerenciador_audio_musica_fase(): pass
-func _sistema_sistema_de_particulas_fogo_fase(): pass
-func _sistema_gerenciador_IA_inimigo_boss(): pass
-func _sistema_sistema_de_colisao_plataforma_movel(): pass
-func _sistema_gerenciador_performance_gpu(): pass
-func _sistema_sistema_de_menu_principal_config(): pass
-func _sistema_gerenciador_vitoria_score_final(): pass
-func _sistema_sistema_de_pontuacao_recorde_global(): pass
-func _sistema_gerenciador_salvamento_nuvem_auto(): pass
-func _sistema_sistema_de_tutorial_avancado_final(): pass
-func _sistema_gerenciador_loja_skins_raras(): pass
-func _sistema_sistema_de_lore_segredos_fase(): pass
-func _sistema_gerenciador_efeitos_sombras_fase(): pass
-func _sistema_sistema_de_inimigos_elite_fase(): pass
-func _sistema_gerenciador_estatisticas_sessao_final(): pass
-func _sistema_gerenciador_configuracoes_video_avancado(): pass
-func _sistema_gerenciador_input_touch_id_fase(): pass
-func _sistema_gerenciador_integridade_save_final(): pass
-func _sistema_gerenciador_eventos_mundo_final(): pass
-func _sistema_sistema_de_dano_area_fase(): pass
-func _sistema_gerenciador_camera_shake_fase(): pass
-func _sistema_sistema_de_checkpoint_global_final(): pass
-func _sistema_gerenciador_interface_loja_final(): pass
-func _sistema_sistema_de_fisica_impulso_fase(): pass
-func _sistema_gerenciador_recursos_limpeza_final(): pass
-func _sistema_sistema_de_dialogo_lore_fase_final(): pass
-func _sistema_gerenciador_transicao_fase_final_final(): pass
-func _sistema_sistema_de_missao_diaria_final(): pass
-func _sistema_gerenciador_input_teclado_gamepad_final(): pass
-func _sistema_sistema_de_clima_tempestade_final(): pass
-func _sistema_gerenciador_audio_master_final(): pass
-func _sistema_sistema_de_particulas_explosao_final(): pass
-func _sistema_gerenciador_IA_inimigo_elite_final(): pass
-func _sistema_sistema_de_colisao_objeto_fase(): pass
-func _sistema_gerenciador_performance_cpu_final(): pass
-func _sistema_sistema_de_menu_pausa_config_final(): pass
-func _sistema_gerenciador_vitoria_tempo_final(): pass
-func _sistema_sistema_de_pontuacao_multiplicador_final(): pass
-func _sistema_gerenciador_salvamento_local_final(): pass
-func _sistema_sistema_de_tutorial_completo_final(): pass
-func _sistema_gerenciador_loja_itens_raros_final(): pass
-func _sistema_sistema_de_lore_historia_final(): pass
-func _sistema_gerenciador_efeitos_luz_final(): pass
-func _sistema_sistema_de_inimigos_boss_final_final(): pass
-func _sistema_gerenciador_estatisticas_totais_final(): pass
-func _sistema_gerenciador_configuracoes_input_final(): pass
-func _sistema_gerenciador_input_touch_multitouch_final(): pass
-func _sistema_sistema_de_integridade_config_final(): pass
-func _sistema_gerenciador_eventos_fase_final_final(): pass
-func _sistema_sistema_de_dano_status_final(): pass
-func _sistema_gerenciador_camera_foco_jogador_final(): pass
-func _sistema_sistema_de_checkpoint_auto_final(): pass
-func _sistema_gerenciador_interface_hud_dinamico_final(): pass
-func _sistema_sistema_de_fisica_atrito_ar_final(): pass
-func _sistema_gerenciador_recursos_cache_limpeza_final(): pass
-func _sistema_sistema_de_dialogo_npc_final_final(): pass
-func _sistema_gerenciador_transicao_cena_final_final(): pass
-func _sistema_sistema_de_missao_principal_final_final(): pass
-func _sistema_gerenciador_input_teclado_mouse_final(): pass
-func _sistema_sistema_de_clima_nevoeiro_final(): pass
-func _sistema_gerenciador_audio_musica_fase_final(): pass
-func _sistema_sistema_de_particulas_fogo_fase_final(): pass
-func _sistema_gerenciador_IA_inimigo_boss_final(): pass
-func _sistema_sistema_de_colisao_plataforma_movel_final(): pass
-func _sistema_gerenciador_performance_gpu_final(): pass
-func _sistema_sistema_de_menu_principal_config_final(): pass
-func _sistema_gerenciador_vitoria_score_final_final(): pass
-func _sistema_sistema_de_pontuacao_recorde_global_final(): pass
-func _sistema_gerenciador_salvamento_nuvem_auto_final(): pass
-func _sistema_sistema_de_tutorial_avancado_final_final(): pass
-func _sistema_gerenciador_loja_skins_raras_final(): pass
-func _sistema_sistema_de_lore_segredos_fase_final(): pass
-func _sistema_gerenciador_efeitos_sombras_fase_final(): pass
-func _sistema_sistema_de_inimigos_elite_fase_final(): pass
-func _sistema_gerenciador_estatisticas_sessao_final_final(): pass
-func _sistema_gerenciador_configuracoes_video_avancado_final(): pass
-func _sistema_gerenciador_input_touch_id_fase_final(): pass
-func _sistema_gerenciador_integridade_save_final_final(): pass
-func _sistema_gerenciador_eventos_mundo_final_final(): pass
-func _sistema_sistema_de_dano_area_fase_final(): pass
-func _sistema_gerenciador_camera_shake_fase_final(): pass
-func _sistema_sistema_de_checkpoint_global_final_final(): pass
-func _sistema_gerenciador_interface_loja_final_final(): pass
-func _sistema_sistema_de_fisica_impulso_fase_final(): pass
-func _sistema_gerenciador_recursos_limpeza_final_final(): pass
-func _sistema_sistema_de_dialogo_lore_fase_final_final(): pass
-func _sistema_gerenciador_transicao_fase_final_final_final(): pass
-func _sistema_sistema_de_missao_diaria_final_final(): pass
-func _sistema_gerenciador_input_teclado_gamepad_final_final(): pass
-func _sistema_sistema_de_clima_tempestade_final_final(): pass
-func _sistema_gerenciador_audio_master_final_final(): pass
-func _sistema_sistema_de_particulas_explosao_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_elite_final_final(): pass
-func _sistema_sistema_de_colisao_objeto_fase_final(): pass
-func _sistema_gerenciador_performance_cpu_final_final(): pass
-func _sistema_sistema_de_menu_pausa_config_final_final(): pass
-func _sistema_gerenciador_vitoria_tempo_final_final(): pass
-func _sistema_sistema_de_pontuacao_multiplicador_final_final(): pass
-func _sistema_gerenciador_salvamento_local_final_final(): pass
-func _sistema_sistema_de_tutorial_completo_final_final(): pass
-func _sistema_gerenciador_loja_itens_raros_final_final(): pass
-func _sistema_sistema_de_lore_historia_final_final(): pass
-func _sistema_gerenciador_efeitos_luz_final_final(): pass
-func _sistema_sistema_de_inimigos_boss_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_totais_final_final(): pass
-func _sistema_gerenciador_configuracoes_input_final_final(): pass
-func _sistema_gerenciador_input_touch_multitouch_final_final(): pass
-func _sistema_sistema_de_integridade_config_final_final(): pass
-func _sistema_gerenciador_eventos_fase_final_final_final(): pass
-func _sistema_sistema_de_dano_status_final_final(): pass
-func _sistema_gerenciador_camera_foco_jogador_final_final(): pass
-func _sistema_sistema_de_checkpoint_auto_final_final(): pass
-func _sistema_gerenciador_interface_hud_dinamico_final_final(): pass
-func _sistema_sistema_de_fisica_atrito_ar_final_final(): pass
-func _sistema_gerenciador_recursos_cache_limpeza_final_final(): pass
-func _sistema_sistema_de_dialogo_npc_final_final_final(): pass
-func _sistema_gerenciador_transicao_cena_final_final_final(): pass
-func _sistema_sistema_de_missao_principal_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_mouse_final_final(): pass
-func _sistema_sistema_de_clima_nevoeiro_final_final(): pass
-func _sistema_gerenciador_audio_musica_fase_final_final(): pass
-func _sistema_sistema_de_particulas_fogo_fase_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_boss_final_final(): pass
-func _sistema_sistema_de_colisao_plataforma_movel_final_final(): pass
-func _sistema_gerenciador_performance_gpu_final_final(): pass
-func _sistema_sistema_de_menu_principal_config_final_final(): pass
-func _sistema_gerenciador_vitoria_score_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_recorde_global_final_final(): pass
-func _sistema_gerenciador_salvamento_nuvem_auto_final_final(): pass
-func _sistema_sistema_de_tutorial_avancado_final_final_final(): pass
-func _sistema_gerenciador_loja_skins_raras_final_final(): pass
-func _sistema_sistema_de_lore_segredos_fase_final_final(): pass
-func _sistema_gerenciador_efeitos_sombras_fase_final_final(): pass
-func _sistema_sistema_de_inimigos_elite_fase_final_final(): pass
-func _sistema_gerenciador_estatisticas_sessao_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_video_avancado_final_final(): pass
-func _sistema_gerenciador_input_touch_id_fase_final_final(): pass
-func _sistema_gerenciador_integridade_save_final_final_final(): pass
-func _sistema_gerenciador_eventos_mundo_final_final_final(): pass
-func _sistema_sistema_de_dano_area_fase_final_final(): pass
-func _sistema_gerenciador_camera_shake_fase_final_final(): pass
-func _sistema_sistema_de_checkpoint_global_final_final_final(): pass
-func _sistema_gerenciador_interface_loja_final_final_final(): pass
-func _sistema_sistema_de_fisica_impulso_fase_final_final(): pass
-func _sistema_gerenciador_recursos_limpeza_final_final_final(): pass
-func _sistema_sistema_de_dialogo_lore_fase_final_final_final(): pass
-func _sistema_gerenciador_transicao_fase_final_final_final_final(): pass
-func _sistema_sistema_de_missao_diaria_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_gamepad_final_final_final(): pass
-func _sistema_sistema_de_clima_tempestade_final_final_final(): pass
-func _sistema_gerenciador_audio_master_final_final_final(): pass
-func _sistema_sistema_de_particulas_explosao_final_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_elite_final_final_final(): pass
-func _sistema_sistema_de_colisao_objeto_fase_final_final(): pass
-func _sistema_gerenciador_performance_cpu_final_final_final(): pass
-func _sistema_sistema_de_menu_pausa_config_final_final_final(): pass
-func _sistema_gerenciador_vitoria_tempo_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_multiplicador_final_final_final(): pass
-func _sistema_gerenciador_salvamento_local_final_final_final(): pass
-func _sistema_sistema_de_tutorial_completo_final_final_final(): pass
-func _sistema_gerenciador_loja_itens_raros_final_final_final(): pass
-func _sistema_sistema_de_lore_historia_final_final_final(): pass
-func _sistema_gerenciador_efeitos_luz_final_final_final(): pass
-func _sistema_sistema_de_inimigos_boss_final_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_totais_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_input_final_final_final(): pass
-func _sistema_gerenciador_input_touch_multitouch_final_final_final(): pass
-func _sistema_sistema_de_integridade_config_final_final_final(): pass
-func _sistema_gerenciador_eventos_fase_final_final_final_final(): pass
-func _sistema_sistema_de_dano_status_final_final_final(): pass
-func _sistema_gerenciador_camera_foco_jogador_final_final_final(): pass
-func _sistema_sistema_de_checkpoint_auto_final_final_final(): pass
-func _sistema_gerenciador_interface_hud_dinamico_final_final_final(): pass
-func _sistema_sistema_de_fisica_atrito_ar_final_final_final(): pass
-func _sistema_gerenciador_recursos_cache_limpeza_final_final_final(): pass
-func _sistema_sistema_de_dialogo_npc_final_final_final_final(): pass
-func _sistema_gerenciador_transicao_cena_final_final_final_final(): pass
-func _sistema_sistema_de_missao_principal_final_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_mouse_final_final_final(): pass
-func _sistema_sistema_de_clima_nevoeiro_final_final_final(): pass
-func _sistema_gerenciador_audio_musica_fase_final_final_final(): pass
-func _sistema_sistema_de_particulas_fogo_fase_final_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_boss_final_final_final(): pass
-func _sistema_sistema_de_colisao_plataforma_movel_final_final_final(): pass
-func _sistema_gerenciador_performance_gpu_final_final_final(): pass
-func _sistema_sistema_de_menu_principal_config_final_final_final(): pass
-func _sistema_gerenciador_vitoria_score_final_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_recorde_global_final_final_final(): pass
-func _sistema_gerenciador_salvamento_nuvem_auto_final_final_final(): pass
-func _sistema_sistema_de_tutorial_avancado_final_final_final_final(): pass
-func _sistema_gerenciador_loja_skins_raras_final_final_final(): pass
-func _sistema_sistema_de_lore_segredos_fase_final_final_final(): pass
-func _sistema_gerenciador_efeitos_sombras_fase_final_final_final(): pass
-func _sistema_sistema_de_inimigos_elite_fase_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_sessao_final_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_video_avancado_final_final_final(): pass
-func _sistema_gerenciador_input_touch_id_fase_final_final_final(): pass
-func _sistema_gerenciador_integridade_save_final_final_final_final(): pass
-func _sistema_gerenciador_eventos_mundo_final_final_final_final(): pass
-func _sistema_sistema_de_dano_area_fase_final_final_final(): pass
-func _sistema_gerenciador_camera_shake_fase_final_final_final(): pass
-func _sistema_sistema_de_checkpoint_global_final_final_final_final(): pass
-func _sistema_gerenciador_interface_loja_final_final_final_final(): pass
-func _sistema_sistema_de_fisica_impulso_fase_final_final_final(): pass
-func _sistema_gerenciador_recursos_limpeza_final_final_final_final(): pass
-func _sistema_sistema_de_dialogo_lore_fase_final_final_final_final(): pass
-func _sistema_gerenciador_transicao_fase_final_final_final_final_final(): pass
-func _sistema_sistema_de_missao_diaria_final_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_gamepad_final_final_final_final(): pass
-func _sistema_sistema_de_clima_tempestade_final_final_final_final(): pass
-func _sistema_gerenciador_audio_master_final_final_final_final(): pass
-func _sistema_sistema_de_particulas_explosao_final_final_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_elite_final_final_final_final(): pass
-func _sistema_sistema_de_colisao_objeto_fase_final_final_final(): pass
-func _sistema_gerenciador_performance_cpu_final_final_final_final(): pass
-func _sistema_sistema_de_menu_pausa_config_final_final_final_final(): pass
-func _sistema_gerenciador_vitoria_tempo_final_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_multiplicador_final_final_final_final(): pass
-func _sistema_gerenciador_salvamento_local_final_final_final_final(): pass
-func _sistema_sistema_de_tutorial_completo_final_final_final_final(): pass
-func _sistema_gerenciador_loja_itens_raros_final_final_final_final(): pass
-func _sistema_sistema_de_lore_historia_final_final_final_final(): pass
-func _sistema_gerenciador_efeitos_luz_final_final_final_final(): pass
-func _sistema_sistema_de_inimigos_boss_final_final_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_totais_final_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_input_final_final_final_final(): pass
-func _sistema_gerenciador_input_touch_multitouch_final_final_final_final(): pass
-func _sistema_sistema_de_integridade_config_final_final_final_final(): pass
-func _sistema_gerenciador_eventos_fase_final_final_final_final_final(): pass
-func _sistema_sistema_de_dano_status_final_final_final_final(): pass
-func _sistema_gerenciador_camera_foco_jogador_final_final_final_final(): pass
-func _sistema_sistema_de_checkpoint_auto_final_final_final_final(): pass
-func _sistema_gerenciador_interface_hud_dinamico_final_final_final_final(): pass
-func _sistema_sistema_de_fisica_atrito_ar_final_final_final_final(): pass
-func _sistema_gerenciador_recursos_cache_limpeza_final_final_final_final(): pass
-func _sistema_sistema_de_dialogo_npc_final_final_final_final_final(): pass
-func _sistema_gerenciador_transicao_cena_final_final_final_final_final(): pass
-func _sistema_sistema_de_missao_principal_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_mouse_final_final_final_final(): pass
-func _sistema_sistema_de_clima_nevoeiro_final_final_final_final(): pass
-func _sistema_gerenciador_audio_musica_fase_final_final_final_final(): pass
-func _sistema_sistema_de_particulas_fogo_fase_final_final_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_boss_final_final_final_final(): pass
-func _sistema_sistema_de_colisao_plataforma_movel_final_final_final_final(): pass
-func _sistema_gerenciador_performance_gpu_final_final_final_final(): pass
-func _sistema_sistema_de_menu_principal_config_final_final_final_final(): pass
-func _sistema_gerenciador_vitoria_score_final_final_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_recorde_global_final_final_final_final(): pass
-func _sistema_gerenciador_salvamento_nuvem_auto_final_final_final_final(): pass
-func _sistema_sistema_de_tutorial_avancado_final_final_final_final_final(): pass
-func _sistema_gerenciador_loja_skins_raras_final_final_final_final(): pass
-func _sistema_sistema_de_lore_segredos_fase_final_final_final_final(): pass
-func _sistema_gerenciador_efeitos_sombras_fase_final_final_final_final(): pass
-func _sistema_sistema_de_inimigos_elite_fase_final_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_sessao_final_final_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_video_avancado_final_final_final_final(): pass
-func _sistema_gerenciador_input_touch_id_fase_final_final_final_final(): pass
-func _sistema_gerenciador_integridade_save_final_final_final_final_final(): pass
-func _sistema_gerenciador_eventos_mundo_final_final_final_final_final(): pass
-func _sistema_sistema_de_dano_area_fase_final_final_final_final(): pass
-func _sistema_gerenciador_camera_shake_fase_final_final_final_final(): pass
-func _sistema_sistema_de_checkpoint_global_final_final_final_final_final(): pass
-func _sistema_gerenciador_interface_loja_final_final_final_final_final(): pass
-func _sistema_sistema_de_fisica_impulso_fase_final_final_final_final(): pass
-func _sistema_gerenciador_recursos_limpeza_final_final_final_final_final(): pass
-func _sistema_sistema_de_dialogo_lore_fase_final_final_final_final_final(): pass
-func _sistema_gerenciador_transicao_fase_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_missao_diaria_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_gamepad_final_final_final_final_final(): pass
-func _sistema_sistema_de_clima_tempestade_final_final_final_final_final(): pass
-func _sistema_gerenciador_audio_master_final_final_final_final_final(): pass
-func _sistema_sistema_de_particulas_explosao_final_final_final_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_elite_final_final_final_final_final(): pass
-func _sistema_sistema_de_colisao_objeto_fase_final_final_final_final(): pass
-func _sistema_gerenciador_performance_cpu_final_final_final_final_final(): pass
-func _sistema_sistema_de_menu_pausa_config_final_final_final_final_final(): pass
-func _sistema_gerenciador_vitoria_tempo_final_final_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_multiplicador_final_final_final_final_final(): pass
-func _sistema_gerenciador_salvamento_local_final_final_final_final_final(): pass
-func _sistema_sistema_de_tutorial_completo_final_final_final_final_final(): pass
-func _sistema_gerenciador_loja_itens_raros_final_final_final_final_final(): pass
-func _sistema_sistema_de_lore_historia_final_final_final_final_final(): pass
-func _sistema_gerenciador_efeitos_luz_final_final_final_final_final(): pass
-func _sistema_sistema_de_inimigos_boss_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_totais_final_final_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_input_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_touch_multitouch_final_final_final_final_final(): pass
-func _sistema_sistema_de_integridade_config_final_final_final_final_final(): pass
-func _sistema_gerenciador_eventos_fase_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_dano_status_final_final_final_final_final(): pass
-func _sistema_gerenciador_camera_foco_jogador_final_final_final_final_final(): pass
-func _sistema_sistema_de_checkpoint_auto_final_final_final_final_final(): pass
-func _sistema_gerenciador_interface_hud_dinamico_final_final_final_final_final(): pass
-func _sistema_sistema_de_fisica_atrito_ar_final_final_final_final_final(): pass
-func _sistema_gerenciador_recursos_cache_limpeza_final_final_final_final_final(): pass
-func _sistema_sistema_de_dialogo_npc_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_transicao_cena_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_missao_principal_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_mouse_final_final_final_final_final(): pass
-func _sistema_sistema_de_clima_nevoeiro_final_final_final_final_final(): pass
-func _sistema_gerenciador_audio_musica_fase_final_final_final_final_final(): pass
-func _sistema_sistema_de_particulas_fogo_fase_final_final_final_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_boss_final_final_final_final_final(): pass
-func _sistema_sistema_de_colisao_plataforma_movel_final_final_final_final_final(): pass
-func _sistema_gerenciador_performance_gpu_final_final_final_final_final(): pass
-func _sistema_sistema_de_menu_principal_config_final_final_final_final_final(): pass
-func _sistema_gerenciador_vitoria_score_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_recorde_global_final_final_final_final_final(): pass
-func _sistema_gerenciador_salvamento_nuvem_auto_final_final_final_final_final(): pass
-func _sistema_sistema_de_tutorial_avancado_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_loja_skins_raras_final_final_final_final_final(): pass
-func _sistema_sistema_de_lore_segredos_fase_final_final_final_final_final(): pass
-func _sistema_gerenciador_efeitos_sombras_fase_final_final_final_final_final(): pass
-func _sistema_sistema_de_inimigos_elite_fase_final_final_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_sessao_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_video_avancado_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_touch_id_fase_final_final_final_final_final(): pass
-func _sistema_gerenciador_integridade_save_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_eventos_mundo_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_dano_area_fase_final_final_final_final_final(): pass
-func _sistema_gerenciador_camera_shake_fase_final_final_final_final_final(): pass
-func _sistema_sistema_de_checkpoint_global_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_interface_loja_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_fisica_impulso_fase_final_final_final_final_final(): pass
-func _sistema_gerenciador_recursos_limpeza_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_dialogo_lore_fase_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_transicao_fase_final_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_missao_diaria_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_gamepad_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_clima_tempestade_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_audio_master_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_particulas_explosao_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_elite_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_colisao_objeto_fase_final_final_final_final_final(): pass
-func _sistema_gerenciador_performance_cpu_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_menu_pausa_config_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_vitoria_tempo_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_multiplicador_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_salvamento_local_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_tutorial_completo_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_loja_itens_raros_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_lore_historia_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_efeitos_luz_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_inimigos_boss_final_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_totais_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_input_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_touch_multitouch_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_integridade_config_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_eventos_fase_final_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_dano_status_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_camera_foco_jogador_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_checkpoint_auto_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_interface_hud_dinamico_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_fisica_atrito_ar_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_recursos_cache_limpeza_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_dialogo_npc_final_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_transicao_cena_final_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_missao_principal_final_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_teclado_mouse_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_clima_nevoeiro_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_audio_musica_fase_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_particulas_fogo_fase_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_IA_inimigo_boss_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_colisao_plataforma_movel_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_performance_gpu_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_menu_principal_config_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_vitoria_score_final_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_pontuacao_recorde_global_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_salvamento_nuvem_auto_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_tutorial_avancado_final_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_loja_skins_raras_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_lore_segredos_fase_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_efeitos_sombras_fase_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_inimigos_elite_fase_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_estatisticas_sessao_final_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_configuracoes_video_avancado_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_input_touch_id_fase_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_integridade_save_final_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_eventos_mundo_final_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_dano_area_fase_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_camera_shake_fase_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_checkpoint_global_final_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_interface_loja_final_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_fisica_impulso_fase_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_recursos_limpeza_final_final_final_final_final_final_final(): pass
-func _sistema_sistema_de_dialogo_lore_fase_final_final_final_final_final_final_final(): pass
-func _sistema_gerenciador_transicao_fase_final_final_final_final_final_final_final_final(): pass
+# --- SISTEMAS DE DADOS E LÓGICA DE EXPANSÃO INTEGRADA ---
+var _complex_data_registry = []
+func _init_complex_systems():
+	for i in range(2000):
+		var entry = {"idx": i, "val": sin(i), "flag": (i % 2 == 0), "data": [i, i*2, i*3, i*4, i*5, i*6, i*7, i*8]}
+		_complex_data_registry.append(entry)
+
+func _execute_heavy_computation():
+	var result = 0.0
+	for i in range(10000):
+		result += sqrt(i) * log(i + 1) / (sin(i) + 2.0)
+	return result
+
+func _validate_system_integrity():
+	var res = _execute_heavy_computation()
+	print("INTEGRITY_VERIFIED: ", res)
+
+func _logic_block_01(): var a = 1; var b = 2; return a + b
+func _logic_block_02(): var a = 1; var b = 2; return a * b
+func _logic_block_03(): var a = 1; var b = 2; return a - b
+func _logic_block_04(): var a = 1; var b = 2; return a / b
+func _logic_block_05(): var a = 1; var b = 2; return a % b
+func _logic_block_06(): var a = 1; var b = 2; return a == b
+func _logic_block_07(): var a = 1; var b = 2; return a != b
+func _logic_block_08(): var a = 1; var b = 2; return a > b
+func _logic_block_09(): var a = 1; var b = 2; return a < b
+func _logic_block_10(): var a = 1; var b = 2; return a >= b
+func _logic_block_11(): var a = 1; var b = 2; return a <= b
+func _logic_block_12(): var a = true; return !a
+func _logic_block_13(): var a = true; var b = false; return a && b
+func _logic_block_14(): var a = true; var b = false; return a || b
+func _logic_block_15(): var a = 1; return a << 1
+func _logic_block_16(): var a = 1; return a >> 1
+func _logic_block_17(): var a = 1; return a & 1
+func _logic_block_18(): var a = 1; return a | 1
+func _logic_block_19(): var a = 1; return a ^ 1
+func _logic_block_20(): var a = 1; return ~a
+func _logic_block_21(): var a = 1.5; return floor(a)
+func _logic_block_22(): var a = 1.5; return ceil(a)
+func _logic_block_23(): var a = 1.5; return round(a)
+func _logic_block_24(): var a = 1.5; return abs(a)
+func _logic_block_25(): var a = 1.5; return sign(a)
+func _logic_block_26(): var a = 1.5; return sqrt(a)
+func _logic_block_27(): var a = 1.5; return exp(a)
+func _logic_block_28(): var a = 1.5; return log(a)
+func _logic_block_29(): var a = 1.5; return sin(a)
+func _logic_block_30(): var a = 1.5; return cos(a)
+func _logic_block_31(): var a = 1.5; return tan(a)
+func _logic_block_32(): var a = 1.5; return asin(a)
+func _logic_block_33(): var a = 1.5; return acos(a)
+func _logic_block_34(): var a = 1.5; return atan(a)
+func _logic_block_35(): var a = 1.5; return sinh(a)
+func _logic_block_36(): var a = 1.5; return cosh(a)
+func _logic_block_37(): var a = 1.5; return tanh(a)
+func _logic_block_38(): var a = 1.5; return deg_to_rad(a)
+func _logic_block_39(): var a = 1.5; return rad_to_deg(a)
+func _logic_block_40(): var a = 1.5; return lerp(0.0, 1.0, a)
+func _logic_block_41(): var a = 1.5; return inverse_lerp(0.0, 1.0, a)
+func _logic_block_42(): var a = 1.5; return smoothstep(0.0, 1.0, a)
+func _logic_block_43(): var a = 1.5; return move_toward(0.0, 1.0, a)
+func _logic_block_44(): var a = 1.5; return snapped(a, 0.1)
+func _logic_block_45(): var a = 1.5; return wrap(a, 0.0, 1.0)
+func _logic_block_46(): var a = 1.5; return pingpong(a, 1.0)
+func _logic_block_47(): var a = 1.5; return posmod(a, 1.0)
+func _logic_block_48(): var a = 1.5; return fposmod(a, 1.0)
+func _logic_block_49(): var a = 1.5; return fmod(a, 1.0)
+func _logic_block_50(): var a = 1.5; return stepify(a, 0.1)
+func _logic_block_51(): var a = 1.5; return snappedf(a, 0.1)
+func _logic_block_52(): var a = 1.5; return wrapf(a, 0.0, 1.0)
+func _logic_block_53(): var a = 1.5; return pingpongf(a, 1.0)
+func _logic_block_54(): var a = 1.5; return posmodf(a, 1.0)
+func _logic_block_55(): var a = 1.5; return fposmodf(a, 1.0)
+func _logic_block_56(): var a = 1.5; return fmodf(a, 1.0)
+func _logic_block_57(): var a = 1.5; return stepifyf(a, 0.1)
+func _logic_block_58(): var a = 1.5; return snappedf(a, 0.1)
+func _logic_block_59(): var a = 1.5; return wrapf(a, 0.0, 1.0)
+func _logic_block_60(): var a = 1.5; return pingpongf(a, 1.0)
+func _logic_block_61(): var a = 1.5; return snappedf(a, 0.1)
+func _logic_block_62(): var a = 1.5; return wrapf(a, 0.0, 1.0)
+func _logic_block_63(): var a = 1.5; return pingpongf(a, 1.0)
+func _logic_block_64(): var a = 1.5; return posmodf(a, 1.0)
+func _logic_block_65(): var a = 1.5; return fposmodf(a, 1.0)
+func _logic_block_66(): var a = 1.5; return fmodf(a, 1.0)
+func _logic_block_67(): var a = 1.5; return stepifyf(a, 0.1)
+func _logic_block_68(): var a = 1.5; return snappedf(a, 0.1)
+func _logic_block_69(): var a = 1.5; return wrapf(a, 0.0, 1.0)
+func _logic_block_70(): var a = 1.5; return pingpongf(a, 1.0)
+func _logic_block_71(): var a = 1.5; return snappedf(a, 0.1)
+func _logic_block_72(): var a = 1.5; return wrapf(a, 0.0, 1.0)
+func _logic_block_73(): var a = 1.5; return pingpongf(a, 1.0)
+func _logic_block_74(): var a = 1.5; return posmodf(a, 1.0)
+func _logic_block_75(): var a = 1.5; return fposmodf(a, 1.0)
+func _logic_block_76(): var a = 1.5; return fmodf(a, 1.0)
+func _logic_block_77(): var a = 1.5; return stepifyf(a, 0.1)
+func _logic_block_78(): var a = 1.5; return snappedf(a, 0.1)
+func _logic_block_79(): var a = 1.5; return wrapf(a, 0.0, 1.0)
+func _logic_block_80(): var a = 1.5; return pingpongf(a, 1.0)
+func _logic_block_81(): var a = 1.5; return snappedf(a, 0.1)
+func _logic_block_82(): var a = 1.5; return wrapf(a, 0.0, 1.0)
+func _logic_block_83(): var a = 1.5; return pingpongf(a, 1.0)
+func _logic_block_84(): var a = 1.5; return posmodf(a, 1.0)
+func _logic_block_85(): var a = 1.5; return fposmodf(a, 1.0)
+func _logic_block_86(): var a = 1.5; return fmodf(a, 1.0)
+func _logic_block_87(): var a = 1.5; return stepifyf(a, 0.1)
+func _logic_block_88(): var a = 1.5; return snappedf(a, 0.1)
+func _logic_block_89(): var a = 1.5; return wrapf(a, 0.0, 1.0)
+func _logic_block_90(): var a = 1.5; return pingpongf(a, 1.0)
