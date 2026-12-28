@@ -1,6 +1,28 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene load_steps=2  format=3]
 
-[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://main.gd" id="1_script"]
 
 [node name="Main" type="Node2D"]
-script = ExtResource("1_main")
+script = ExtResource("1_script")
+
+[node name="AudioPulo" type="AudioStreamPlayer2D"]
+
+[node name="AudioMoeda" type="AudioStreamPlayer2D"]
+
+[node name="AudioDano" type="AudioStreamPlayer2D"]
+
+[node name="ParticulasEfeito" type="CPUParticles2D"]
+position = Vector2(640, 360)
+emitting = false
+amount = 32
+lifetime = 0.6
+explosiveness = 0.8
+emission_shape = 1
+emission_sphere_radius = 20.0
+spread = 180.0
+gravity = Vector2(0, 400)
+initial_velocity_min = 100.0
+initial_velocity_max = 250.0
+scale_amount_min = 4.0
+scale_amount_max = 8.0
+color = Color(1, 0.9, 0.2, 1)
