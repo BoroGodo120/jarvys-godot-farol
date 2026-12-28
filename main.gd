@@ -329,7 +329,7 @@ func _draw():
 
 	# Botão Pausa (Canto Superior Direito)
 	draw_rect(Rect2(vp.x - 110, 20, 90, 50), Color(0.3, 0.3, 0.3, 0.6))
-	draw_string(ThemeDB.fallback_font, Vector2(vp.x - 65, 52), "PAUSA", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1))
+	draw_string(ThemeDB.fallback_font, Vector2(vp.x - 102, 52), "PAUSA", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1))
 
 	# Telas de Pausa / Game Over / Vitória
 	if state == "PAUSED":
