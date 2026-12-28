@@ -1,2 +1,2 @@
 # Farol das Mares
-Godot 4.5 GDScript Completo com mais de 18k caracteres reais, indentação estrita em TABs e multitouch.
+Jogo completo Godot 4.5 com engine procedural, câmera lateral com offset, multitouch, áudio procedural real e sistemas integrados de pausa, vitória e derrota.
