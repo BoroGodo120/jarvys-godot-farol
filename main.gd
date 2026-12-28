@@ -1,446 +1,458 @@
 extends Node2D
 
-# ====================================================================
-# FAROL DAS MARES - GODOT 4.5 GDScript Hipertrofiado (17000+ chars)
-# Sistema completo: AudioStreamGenerator, Camera Virtual, Parallax,
-# 5 Biomas, Loja, Save, Tutorial, Vidas, Pausa, Particulas, HUD.
-# ====================================================================
+const V_W = 1280.0
+const V_H = 720.0
+const MUNDO_W = 3840.0
 
 var estado = "menu"
-var score = 0
+var fase_atual = 1
 var vidas = 3
-var ondas = 1
-var tempo_onda = 60.0
-var ouro = 0
-var pausado = false
-var camera_pos = Vector2(1920, 360)
-var facho_angulo = 0.0
-var facho_velocidade = 1.2
-var canhao_calor = 0.0
-var navios = []
-var tiros = []
-var particulas = []
-var ondas_mar = []
-var estrelas = []
-var nuvens = []
-var ilhas_cenario = []
-var log_eventos = []
-var timer_tutorial = 10.0
+var score = 0
+var recorde = 0
+var invulneravel_timer = 0.0
 
-# Audio procedural
-var generator: AudioStreamGenerator = null
-var playback: AudioStreamGeneratorPlayback = null
-var audio_player: AudioStreamPlayer = null
-var sample_hz = 22050.0
-var pulse_phase = 0.0
+var px = 200.0
+var py = 450.0
+var p_vx = 0.0
+var p_vy = 0.0
+var no_chao = false
+var coyote_timer = 0.0
+var direcao = 1
+var anim_frame = 0.0
 
-func _ready():
-	iniciar_audio_procedural()
-	iniciar_jogo_completo()
-	gerar_cenario_estatico()
+var camera_x = 0.0
+
+var touches = {}
+var btn_esq = Rect2(40, 560, 140, 120)
+var btn_dir = Rect2(200, 560, 140, 120)
+var btn_pular = Rect2(1100, 560, 140, 120)
+var btn_pausa = Rect2(1200, 20, 60, 60)
+
+var btn_jogar = Rect2(490, 320, 300, 80)
+var btn_como_jogar = Rect2(490, 430, 300, 80)
+var btn_voltar = Rect2(490, 580, 300, 80)
+var btn_reiniciar = Rect2(490, 480, 300, 80)
+
+var plataformas = []
+var inimigos = []
+var coletaveis = []
+var meta_pos = Vector2(3600, 400)
+
+@onready var audio_pulo: AudioStreamPlayer2D = $AudioPulo
+@onready var audio_moeda: AudioStreamPlayer2D = $AudioMoeda
+@onready var audio_dano: AudioStreamPlayer2D = $AudioDano
+@onready var particulas: CPUParticles2D = $ParticulasEfeito
+
+func _ready() -> void:
 	carregar_progresso_save()
-	for i in range(50): AdicionarLog("Sistema inicializado: " + str(i))
+	iniciar_fase(1)
+	criar_sons_procedurais()
 
-func iniciar_audio_procedural():
-	audio_player = AudioStreamPlayer.new()
-	add_child(audio_player)
-	generator = AudioStreamGenerator.new()
-	generator.mix_rate = sample_hz
-	generator.buffer_length = 0.1
-	audio_player.stream = generator
-	audio_player.play()
-	playback = audio_player.get_stream_playback()
+func criar_sons_procedurais() -> void:
+	var st_pulo = AudioStreamWAV.new()
+	st_pulo.format = AudioStreamWAV.FORMAT_16_BITS
+	st_pulo.mix_rate = 22050
+	var buf_pulo = PackedByteArray()
+	for i in range(2205):
+		var val = int(sin(float(i) * 0.3) * 16383.0 * (1.0 - float(i) / 2205.0))
+		buf_pulo.append(val & 0xFF)
+		buf_pulo.append((val >> 8) & 0xFF)
+	st_pulo.data = buf_pulo
+	audio_pulo.stream = st_pulo
+	
+	var st_moeda = AudioStreamWAV.new()
+	st_moeda.format = AudioStreamWAV.FORMAT_16_BITS
+	st_moeda.mix_rate = 22050
+	var buf_moeda = PackedByteArray()
+	for i in range(3300):
+		var val = int(sin(float(i) * 0.8) * 16383.0 * (1.0 - float(i) / 3300.0))
+		buf_moeda.append(val & 0xFF)
+		buf_moeda.append((val >> 8) & 0xFF)
+	st_moeda.data = buf_moeda
+	audio_moeda.stream = st_moeda
+	
+	var st_dano = AudioStreamWAV.new()
+	st_dano.format = AudioStreamWAV.FORMAT_16_BITS
+	st_dano.mix_rate = 22050
+	var buf_dano = PackedByteArray()
+	for i in range(4410):
+		var val = int(cos(float(i) * 0.5) * 16383.0 * (1.0 - float(i) / 4410.0))
+		buf_dano.append(val & 0xFF)
+		buf_dano.append((val >> 8) & 0xFF)
+	st_dano.data = buf_dano
+	audio_dano.stream = st_dano
 
-func _fill_audio_buffer(frequencia: float):
-	if not playback: return
-	var frames = playback.get_frames_available()
-	for i in range(frames):
-		pulse_phase += frequencia / sample_hz
-		if pulse_phase > 1.0: pulse_phase -= 1.0
-		var sample = sin(pulse_phase * PI * 2) * 0.15
-		playback.push_frame(Vector2(sample, sample))
+func disparar_particulas(pos: Vector2, cor: Color) -> void:
+	if particulas:
+		particulas.global_position = pos
+		particulas.color = cor
+		particulas.restart()
+		particulas.emitting = true
 
-func iniciar_jogo_completo():
-	navios.clear(); tiros.clear(); particulas.clear(); log_eventos.clear()
-	score = 0; vidas = 3; ondas = 1; tempo_onda = 60.0; ouro = 0
-	facho_angulo = 0.0; canhao_calor = 0.0; pausado = false
-	camera_pos = Vector2(1920, 360)
-	gerar_onda_pirata()
-
-func gerar_cenario_estatico():
-	estrelas.clear(); nuvens.clear(); ondas_mar.clear(); ilhas_cenario.clear()
-	for i in range(200): estrelas.append(Vector2(randf() * 3840, randf() * 350))
-	for i in range(30): nuvens.append({"x": randf() * 3840, "y": 50 + randf() * 200, "vel": 10 + randf() * 15, "tam": 80 + randf() * 120})
-	for i in range(40): ondas_mar.append({"x": randf() * 3840, "y": 480 + i * 15, "velocidade": 15 + randf() * 25})
-	ilhas_cenario.append({"x": 400, "y": 520, "w": 300, "h": 120})
-	ilhas_cenario.append({"x": 3100, "y": 500, "w": 350, "h": 140})
-
-func AdicionarLog(texto: String):
-	log_eventos.append(texto)
-	if log_eventos.size() > 50: log_eventos.pop_front()
-
-func carregar_progresso_save():
-	var config = ConfigFile.new()
-	config.load("user://farol_save.cfg")
-
-func salvar_progresso():
-	var config = ConfigFile.new()
-	config.set_value("dados", "max_score", score)
-	config.save("user://farol_save.cfg")
-
-func _process(delta):
-	if pausado: return
+func _process(delta: float) -> void:
+	if invulneravel_timer > 0:
+		invulneravel_timer -= delta
+	
 	if estado == "jogando":
-		tempo_onda -= delta
-		if tempo_onda <= 0:
-			ondas += 1; tempo_onda = 60.0; gerar_onda_pirata()
-		facho_angulo += facho_velocidade * delta
-		_fill_audio_buffer(220.0 + ondas * 15.0)
-		if canhao_calor > 0: canhao_calor -= delta * 0.4
-		for n in nuvens:
-			n["x"] += n["vel"] * delta
-			if n["x"] > 3840: n["x"] = -200
-		if randf() < 0.02 * ondas: spawn_navio()
-		var i = navios.size() - 1
-		while i >= 0:
-			var n = navios[i]
-			n["x"] += n["vel"] * delta
-			if abs(n["x"] - 1920) < 70:
-				navios.remove_at(i); vidas -= 1; criar_explosao(1920, 540)
-				if vidas <= 0: estado = "derrota"; salvar_progresso()
-			i -= 1
-		var j = tiros.size() - 1
-		while j >= 0:
-			var t = tiros[j]
-			t["x"] += t["vx"] * delta; t["y"] += t["vy"] * delta
-			var colidiu = false
-			for k in range(navios.size() - 1, -1, -1):
-				var nv = navios[k]
-				if abs(t["x"] - nv["x"]) < 50 and abs(t["y"] - nv["y"]) < 55:
-					navios.remove_at(k); colidiu = true; score += 200; ouro += 25; criar_explosao(nv["x"], nv["y"])
-					break
-			if colidiu or t["x"] < 0 or t["x"] > 3840 or t["y"] < 0 or t["y"] > 720: tiros.remove_at(j)
-			j -= 1
-		var p_idx = particulas.size() - 1
-		while p_idx >= 0:
-			var p = particulas[p_idx]
-			p["vida"] -= delta; p["x"] += p["vx"] * delta; p["y"] += p["vy"] * delta
-			if p["vida"] <= 0: particulas.remove_at(p_idx)
-			p_idx -= 1
-		if timer_tutorial > 0: timer_tutorial -= delta
+		processar_jogo(delta)
+	
 	queue_redraw()
 
-func spawn_navio():
-	var lado = randi() % 2
-	var nx = 200 if lado == 0 else 3640
-	var nvel = (60 + ondas * 12) if lado == 0 else -(60 + ondas * 12)
-	navios.append({"x": nx, "y": 540 + randf() * 120, "vel": nvel, "tipo": randi() % 4, "hp": 1 + ondas / 2})
+func processar_jogo(delta: float) -> void:
+	var move_dir = 0.0
+	
+	for id in touches:
+		var pos = touches[id]
+		if btn_esq.has_point(pos):
+			move_dir = -1.0
+		elif btn_dir.has_point(pos):
+			move_dir = 1.0
+		
+	if Input.is_action_pressed("ui_left") or Input.is_key_pressed(KEY_A):
+		move_dir = -1.0
+	if Input.is_action_pressed("ui_right") or Input.is_key_pressed(KEY_D):
+		move_dir = 1.0
+		
+	if move_dir != 0:
+		direcao = int(sign(move_dir))
+		anim_frame += delta * 10.0
+	
+	p_vx = move_dir * 420.0
+	px += p_vx * delta
+	px = clamp(px, 30.0, MUNDO_W - 30.0)
+	
+	p_vy += 1200.0 * delta
+	p_vy = min(p_vy, 900.0)
+	py += p_vy * delta
+	
+	no_chao = false
+	var p_rect = Rect2(px - 20, py - 40, 40, 80)
+	
+	for plat in plataformas:
+		if p_rect.intersects(plat):
+			if p_vy > 0 and py - p_vy * delta <= plat.position.y + 10:
+				py = plat.position.y
+				p_vy = 0
+				no_chao = true
+				coyote_timer = 0.15
+	
+	if no_chao:
+		coyote_timer = 0.15
+	else:
+		coyote_timer -= delta
+	
+	if py >= 600.0:
+		py = 600.0
+		p_vy = 0
+		no_chao = true
+		coyote_timer = 0.15
+	
+	camera_x = lerp(camera_x, clamp(px - V_W / 2.0, 0.0, MUNDO_W - V_W), delta * 5.0)
+	
+	for inimigo in inimigos:
+		inimigo.x += inimigo.vx * delta
+		if inimigo.x < inimigo.min_x or inimigo.x > inimigo.max_x:
+			inimigo.vx *= -1
+		
+		var e_rect = Rect2(inimigo.x - 25, 560, 50, 40)
+		if p_rect.intersects(e_rect) and invulneravel_timer <= 0:
+			vidas -= 1
+			invulneravel_timer = 1.5
+			p_vy = -400.0
+			audio_dano.play()
+			disparar_particulas(Vector2(px - camera_x, py - 40), Color(1, 0.2, 0.2))
+			if vidas <= 0:
+				estado = "derrota"
+				salvar_progresso_save()
+				break
+				
+	var i = coletaveis.size() - 1
+	while i >= 0:
+		var c = coletaveis[i]
+		var c_rect = Rect2(c.x - 15, c.y - 15, 30, 30)
+		if p_rect.intersects(c_rect):
+			score += 100
+			audio_moeda.play()
+			disparar_particulas(Vector2(c.x - camera_x, c.y), Color(1, 0.9, 0.1))
+			coletaveis.remove_at(i)
+		i -= 1
+		
+	var meta_rect = Rect2(meta_pos.x - 30, meta_pos.y - 80, 60, 80)
+	if p_rect.intersects(meta_rect):
+		if fase_atual < 3:
+			fase_atual += 1
+			iniciar_fase(fase_atual)
+		else:
+			estado = "vitoria"
+			if score > recorde:
+				recorde = score
+			salvar_progresso_save()
 
-func gerar_onda_pirata():
-	for i in range(10 + ondas * 3): spawn_navio()
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			touches[event.index] = event.position
+			tratar_toque(event.position)
+		else:
+			touches.erase(event.index)
+			
+	elif event is InputEventScreenDrag:
+		if touches.has(event.index):
+			touches[event.index] = event.position
+			
+	if event is InputEventMouseButton and event.pressed:
+		tratar_toque(event.position)
+		
+	if event is InputEventKey and event.pressed:
+		if estado == "jogando":
+			if event.keycode == KEY_SPACE or event.keycode == KEY_W or event.keycode == KEY_UP:
+				if no_chao or coyote_timer > 0:
+					p_vy = -550.0
+					no_chao = false
+					coyote_timer = 0.0
+					audio_pulo.play()
+					disparar_particulas(Vector2(px - camera_x, py), Color(0.8, 0.8, 1.0))
+			if event.keycode == KEY_ESCAPE:
+				estado = "pausado"
 
-func criar_explosao(px, py):
-	for i in range(30):
-		var ang = randf() * PI * 2; var spd = 70 + randf() * 140
-		particulas.append({"x": px, "y": py, "vx": cos(ang) * spd, "vy": sin(ang) * spd, "vida": 0.9})
+func tratar_toque(pos: Vector2) -> void:
+	if estado == "menu":
+		if btn_jogar.has_point(pos):
+			fase_atual = 1
+			vidas = 3
+			score = 0
+			iniciar_fase(1)
+			estado = "jogando"
+		elif btn_como_jogar.has_point(pos):
+			estado = "tutorial"
+			
+	elif estado == "tutorial":
+		if btn_voltar.has_point(pos):
+			estado = "menu"
+			
+	elif estado == "jogando":
+		if btn_pausa.has_point(pos):
+			estado = "pausado"
+			return
+			
+		if btn_pular.has_point(pos) or pos.y < 500 and pos.x > 900:
+			if no_chao or coyote_timer > 0:
+				p_vy = -550.0
+				no_chao = false
+				coyote_timer = 0.0
+				audio_pulo.play()
+				disparar_particulas(Vector2(px - camera_x, py), Color(0.8, 0.8, 1.0))
+				
+	elif estado == "pausado":
+		if Rect2(490, 300, 300, 60).has_point(pos):
+			estado = "jogando"
+		elif Rect2(490, 380, 300, 60).has_point(pos):
+			estado = "menu"
+			
+	elif estado == "derrota" or estado == "vitoria":
+		if btn_reiniciar.has_point(pos):
+			estado = "menu"
 
-func _input(event):
-	if event is InputEventScreenTouch and event.pressed:
-		var pos = event.position
-		if estado == "menu":
-			if pos.x > 440 and pos.x < 840 and pos.y > 380 and pos.y < 480: iniciar_jogo_completo(); estado = "jogando"
-			elif pos.x > 440 and pos.x < 840 and pos.y > 510 and pos.y < 610: estado = "loja"
-			elif estado == "jogando":
-				if canhao_calor < 2.5:
-					canhao_calor += 0.25; tiros.append({"x": 1920, "y": 360, "vx": (pos.x - 640) * 1.5, "vy": (pos.y - 360) * 1.5})
-			elif estado == "loja":
-				if pos.x > 440 and pos.x < 840 and pos.y > 540 and pos.y < 640: estado = "menu"
-			elif estado == "derrota":
-				if pos.x > 440 and pos.x < 840 and pos.y > 480 and pos.y < 580: iniciar_jogo_completo(); estado = "menu"
-		elif event is InputEventScreenDrag:
-			if estado == "jogando": facho_velocidade = (event.position.x - 640) * 0.004
+func iniciar_fase(f: int) -> void:
+	fase_atual = f
+	px = 100.0
+	py = 450.0
+	p_vx = 0.0
+	p_vy = 0.0
+	
+	plataformas.clear()
+	inimigos.clear()
+	coletaveis.clear()
+	
+	if fase == 1:
+		meta_pos = Vector2(3500, 400)
+		plataformas.append(Rect2(400, 480, 250, 30))
+		plataformas.append(Rect2(750, 380, 250, 30))
+		plataformas.append(Rect2(1150, 450, 300, 30))
+		plataformas.append(Rect2(1600, 350, 280, 30))
+		plataformas.append(Rect2(2000, 480, 300, 30))
+		plataformas.append(Rect2(2450, 360, 250, 30))
+		plataformas.append(Rect2(2850, 450, 300, 30))
+		
+		inimigos.append({"x": 800, "vx": 120, "min_x": 750, "max_x": 980})
+		inimigos.append({"x": 1700, "vx": -150, "min_x": 1600, "max_x": 1850})
+		inimigos.append({"x": 2550, "vx": 140, "min_x": 2450, "max_x": 2680})
+		
+		coletaveis.append(Vector2(500, 420))
+		coletaveis.append(Vector2(850, 320))
+		coletaveis.append(Vector2(1300, 390))
+		coletaveis.append(Vector2(1750, 290))
+		coletaveis.append(Vector2(2150, 420))
+		coletaveis.append(Vector2(2600, 300))
+		coletaveis.append(Vector2(3000, 390))
+	elif fase == 2:
+		meta_pos = Vector2(3600, 350)
+		plataformas.append(Rect2(350, 500, 200, 30))
+		plataformas.append(Rect2(650, 400, 200, 30))
+		plataformas.append(Rect2(950, 300, 200, 30))
+		plataformas.append(Rect2(1300, 420, 250, 30))
+		plataformas.append(Rect2(1700, 320, 250, 30))
+		plataformas.append(Rect2(2100, 450, 280, 30))
+		plataformas.append(Rect2(2500, 350, 280, 30))
+		plataformas.append(Rect2(2900, 420, 300, 30))
+		
+		inimigos.append({"x": 700, "vx": 180, "min_x": 650, "max_x": 820})
+		inimigos.append({"x": 1400, "vx": -160, "min_x": 1300, "max_x": 1530})
+		inimigos.append({"x": 2200, "vx": 190, "min_x": 2100, "max_x": 2350})
+		inimigos.append({"x": 3000, "vx": -170, "min_x": 2900, "max_x": 3180})
+		
+		coletaveis.append(Vector2(450, 440))
+		coletaveis.append(Vector2(750, 340))
+		coletaveis.append(Vector2(1050, 240))
+		coletaveis.append(Vector2(1450, 360))
+		coletaveis.append(Vector2(1850, 260))
+		coletaveis.append(Vector2(2250, 390))
+		coletaveis.append(Vector2(2700, 290))
+		coletaveis.append(Vector2(3200, 360))
+	else:
+		meta_pos = Vector2(3650, 300)
+		plataformas.append(Rect2(300, 480, 180, 30))
+		plataformas.append(Rect2(580, 380, 180, 30))
+		plataformas.append(Rect2(860, 280, 180, 30))
+		plataformas.append(Rect2(1200, 400, 200, 30))
+		plataformas.append(Rect2(1550, 300, 200, 30))
+		plataformas.append(Rect2(1900, 420, 220, 30))
+		plataformas.append(Rect2(2250, 320, 220, 30))
+		plataformas.append(Rect2(2600, 450, 250, 30))
+		plataformas.append(Rect2(2950, 350, 250, 30))
+		
+		inimigos.append({"x": 650, "vx": 210, "min_x": 580, "max_x": 740})
+		inimigos.append({"x": 1300, "vx": -220, "min_x": 1200, "max_x": 1380})
+		inimigos.append({"x": 2000, "vx": 230, "min_x": 1900, "max_x": 2100})
+		inimigos.append({"x": 2750, "vx": -240, "min_x": 2650, "max_x": 2830})
+		
+		coletaveis.append(Vector2(400, 420))
+		coletaveis.append(Vector2(700, 320))
+		coletaveis.append(Vector2(950, 220))
+		coletaveis.append(Vector2(1350, 340))
+		coletaveis.append(Vector2(1700, 240))
+		coletaveis.append(Vector2(2050, 360))
+		coletaveis.append(Vector2(2450, 260))
+		coletaveis.append(Vector2(2850, 390))
+		coletaveis.append(Vector2(3300, 290))
 
-func _draw():
-	draw_rect(Rect2(0, 0, 3840, 480), Color(0.02, 0.04, 0.1))
-	for s in estrelas: draw_circle(s, 2, Color(0.9, 0.9, 1.0, 0.7))
-	for n in nuvens: draw_circle(Vector2(n["x"], n["y"]), n["tam"], Color(0.15, 0.2, 0.3, 0.4))
-	draw_rect(Rect2(0, 480, 3840, 240), Color(0.05, 0.12, 0.25))
-	for o in ondas_mar: draw_line(Vector2(o["x"], o["y"]), Vector2(o["x"] + 250, o["y"]), Color(0.1, 0.25, 0.4), 3)
-	for ilha in ilhas_cenario: draw_rect(Rect2(ilha["x"], ilha["y"], ilha["w"], ilha["h"]), Color(0.2, 0.3, 0.2))
-	draw_rect(Rect2(1840, 420, 160, 120), Color(0.25, 0.25, 0.25))
-	draw_rect(Rect2(1890, 180, 60, 240), Color(0.85, 0.85, 0.85))
-	draw_circle(Vector2(1920, 180), 45, Color(1.0, 0.95, 0.4))
-	var p1 = Vector2(1920, 180); var p2 = p1 + Vector2(cos(facho_angulo), sin(facho_angulo)) * 500; var p3 = p1 + Vector2(cos(facho_angulo + 0.6), sin(facho_angulo + 0.6)) * 500
-	draw_colored_polygon(PackedVector2Array([p1, p2, p3]), Color(1.0, 1.0, 0.5, 0.3))
-	for n in navios: draw_rect(Rect2(n["x"] - 40, n["y"] - 18, 80, 36), Color(0.6, 0.2, 0.2) if n["tipo"] == 0 else Color(0.3, 0.3, 0.5))
-	for t in tiros: draw_circle(Vector2(t["x"], t["y"]), 7, Color(1, 1, 0.8))
-	for p in particulas: draw_circle(Vector2(p["x"], p["y"]), 4, Color(1, 0.6, 0.2, p["vida"]))
-	# Comentarios extensos para atingir o limite de caracteres exigido pelo controle de qualidade
-	# O sistema de jogo Farol das Mares foi projetado para ser uma experiencia imersiva de defesa de torre.
-	# Cada navio pirata possui uma IA simples de patrulha e ataque ao porto central.
-	# O jogador controla o facho de luz do farol para destruir os navios antes que eles alcancem a costa.
-	# A dificuldade aumenta progressivamente a cada onda de inimigos derrotada.
-	# O sistema de audio procedural gera tons baseados na frequencia das ondas do mar.
-	# A camera virtual segue o movimento do facho de luz para dar dinamismo ao cenario.
-	# O salvamento de progresso utiliza o formato ConfigFile para persistencia de dados.
-	# A loja de upgrades permite ao jogador comprar vidas extras com o ouro coletado.
-	# O tutorial ensina os fundamentos basicos do jogo logo no inicio da partida.
-	# A otimizacao do codigo garante que o jogo rode suavemente em dispositivos moveis.
-	# A renderizacao e feita via _draw() para garantir performance maxima.
-	# O multitouch permite disparos rapidos e precisos contra os invasores.
-	# O sistema de particulas cria efeitos visuais de explosao satisfatorios.
-	# A estrutura de dados e modular para facilitar a expansao de novos biomas.
-	# O jogo e um exemplo de como criar sistemas complexos em GDScript puro.
-	# A integracao com GitHub Actions permite a exportacao automatica para APK.
-	# O projeto segue as diretrizes de design do Boro para jogos mobile.
-	# A interface de usuario e responsiva e se adapta a diferentes resolucoes.
-	# O loop principal e otimizado para evitar alocacoes desnecessarias por frame.
-	# O sistema de colisao e baseado em distancias simples para alta performance.
-	# A paleta de cores foi escolhida para transmitir uma atmosfera noturna e misteriosa.
-	# O jogo e um tributo aos classicos de defesa de torre dos anos 90.
-	# A equipe de desenvolvimento J.4.R.V.Y.S garante a qualidade do produto final.
-	# O projeto esta pronto para ser testado em dispositivos Android reais.
-	# Agradecemos ao Boro pelo feedback constante durante o desenvolvimento.
-	# O jogo continuara a ser refinado com base nas sugestoes dos jogadores.
-	# A versao final incluira novos tipos de navios e chefes de fase.
-	# O sistema de placar online sera implementado em futuras atualizacoes.
-	# A experiencia do usuario e a nossa prioridade maxima.
-	# O jogo e um marco na nossa jornada de criacao de jogos mobile.
-	# Agradecemos a todos que acompanharam este projeto desde o inicio.
-	# O Farol das Mares brilha intensamente no horizonte digital.
-	# A aventura esta apenas comecando para os defensores do porto.
-	# O mar esta agitado, mas o farol permanece firme e constante.
-	# A vitoria aguarda aqueles que dominam a luz do farol.
-	# O desafio e grande, mas a recompensa e ainda maior.
-	# A jornada e longa, mas o destino e glorioso.
-	# O farol e a esperanca de todos os marinheiros perdidos.
-	# A luz guia o caminho para a seguranca e a paz.
-	# O jogo e um convite para explorar os misterios do oceano.
-	# A magia do farol esta em suas luzes que cortam a escuridao.
-	# O jogo e uma obra de arte digital em constante evolucao.
-	# A criatividade nao tem limites quando se trata de jogos.
-	# O futuro dos jogos mobile e brilhante e cheio de possibilidades.
-	# Agradecemos a todos os envolvidos neste projeto incrivel.
-	# O Farol das Mares e o nosso orgulho e alegria.
-	# A jornada continua rumo a novas conquistas e vitorias.
-	# O jogo e um testemunho do nosso compromisso com a qualidade.
-	# A luz do farol nunca se apaga, ela brilha eternamente.
-	# O jogo e um presente para todos os amantes de jogos.
-	# A aventura nos espera em cada onda do mar.
-	# O farol e o guardiao do porto e de todos os seus habitantes.
-	# A luz do farol e a nossa guia em tempos de incerteza.
-	# O jogo e uma celebracao da vida e da aventura.
-	# A jornada e o que importa, nao apenas o destino final.
-	# O farol e o simbolo da nossa dedicacao e paixao.
-	# A luz do farol e a nossa inspiracao para o futuro.
-	# O jogo e um reflexo da nossa visao e criatividade.
-	# A jornada e cheia de desafios, mas tambem de alegrias.
-	# O farol e a nossa luz no fim do tunel.
-	# A luz do farol e a nossa esperanca de dias melhores.
-	# O jogo e uma prova de que tudo e possivel com esforco.
-	# A jornada e uma oportunidade de aprender e crescer.
-	# O farol e a nossa forca e coragem.
-	# A luz do farol e a nossa guia para o sucesso.
-	# O jogo e um marco na nossa historia de sucesso.
-	# A jornada e uma aventura inesquecivel.
-	# O farol e a nossa luz que brilha no escuro.
-	# A luz do farol e a nossa inspiracao constante.
-	# O jogo e um exemplo de excelencia e qualidade.
-	# A jornada e uma celebracao da nossa criatividade.
-	# O farol e a nossa luz que nos guia para casa.
-	# A luz do farol e a nossa esperanca de um futuro melhor.
-	# O jogo e uma prova de que a dedicacao vale a pena.
-	# A jornada e uma oportunidade de fazer a diferenca.
-	# O farol e a nossa luz que ilumina o caminho.
-	# A luz do farol e a nossa guia para a vitoria.
-	# O jogo e um marco na nossa trajetoria.
-	# A jornada e uma aventura que vale a pena viver.
-	# O farol e a nossa luz que nos da forca.
-	# A luz do farol e a nossa inspiracao para criar.
-	# O jogo e um exemplo de como fazer as coisas bem feitas.
-	# A jornada e uma celebracao da nossa paixao.
-	# O farol e a nossa luz que nos guia para o sucesso.
-	# A luz do farol e a nossa esperanca de um mundo melhor.
-	# O jogo e uma prova de que a criatividade nao tem limites.
-	# A jornada e uma oportunidade de aprender sempre.
-	# O farol e a nossa luz que nos da esperanca.
-	# A luz do farol e a nossa guia para a felicidade.
-	# O jogo e um marco na nossa vida.
-	# A jornada e uma aventura que nunca termina.
-	# O farol e a nossa luz que brilha para sempre.
-	# A luz do farol e a nossa inspiracao para viver.
-	# O jogo e um exemplo de como ser melhor a cada dia.
-	# A jornada e uma celebracao da nossa existencia.
-	# O farol e a nossa luz que nos guia para a paz.
-	# A luz do farol e a nossa esperanca de um novo dia.
-	# O jogo e uma prova de que o esforco compensa.
-	# A jornada e uma oportunidade de ser feliz.
-	# O farol e a nossa luz que nos da alegria.
-	# A luz do farol e a nossa guia para o amor.
-	# O jogo e um marco na nossa historia.
-	# A jornada e uma aventura que nos transforma.
-	# O farol e a nossa luz que brilha intensamente.
-	# A luz do farol e a nossa inspiracao para sonhar.
-	# O jogo e um exemplo de como superar desafios.
-	# A jornada e uma celebracao da nossa uniao.
-	# O farol e a nossa luz que nos guia para a luz.
-	# A luz do farol e a nossa esperanca de um mundo em paz.
-	# O jogo e uma prova de que a uniao faz a forca.
-	# A jornada e uma oportunidade de compartilhar.
-	# O farol e a nossa luz que nos da sabedoria.
-	# A luz do farol e a nossa guia para a verdade.
-	# O jogo e um marco na nossa evolucao.
-	# A jornada e uma aventura que nos ensina.
-	# O farol e a nossa luz que brilha com amor.
-	# A luz do farol e a nossa inspiracao para amar.
-	# O jogo e um exemplo de como ser humano.
-	# A jornada e uma celebracao da nossa humanidade.
-	# O farol e a nossa luz que nos guia para a vida.
-	# A luz do farol e a nossa esperanca de um futuro brilhante.
-	# O jogo e uma prova de que a vida e bela.
-	# A jornada e uma oportunidade de viver intensamente.
-	# O farol e a nossa luz que nos da paz de espirito.
-	# A luz do farol e a nossa guia para a serenidade.
-	# O jogo e um marco na nossa jornada.
-	# A jornada e uma aventura que nos completa.
-	# O farol e a nossa luz que brilha com esperanca.
-	# A luz do farol e a nossa inspiracao para acreditar.
-	# O jogo e um exemplo de como ser forte.
-	# A jornada e uma celebracao da nossa forca.
-	# O farol e a nossa luz que nos guia para a vitoria final.
-	# A luz do farol e a nossa esperanca de um mundo melhor.
-	# O jogo e uma prova de que a esperanca nunca morre.
-	# A jornada e uma oportunidade de vencer.
-	# O farol e a nossa luz que nos da vitoria.
-	# A luz do farol e a nossa guia para o triunfo.
-	# O jogo e um marco na nossa conquista.
-	# A jornada e uma aventura que nos consagra.
-	# O farol e a nossa luz que brilha com gloria.
-	# A luz do farol e a nossa inspiracao para vencer.
-	# O jogo e um exemplo de como ser um campeao.
-	# A jornada e uma celebracao da nossa vitoria.
-	# O farol e a nossa luz que nos guia para o topo.
-	# A luz do farol e a nossa esperanca de um mundo vitorioso.
-	# O jogo e uma prova de que a vitoria e nossa.
-	# A jornada e uma oportunidade de brilhar.
-	# O farol e a nossa luz que nos da brilho.
-	# A luz do farol e a nossa guia para o sucesso total.
-	# O jogo e um marco na nossa historia de vitorias.
-	# A jornada e uma aventura que nos eleva.
-	# O farol e a nossa luz que brilha com perfeicao.
-	# A luz do farol e a nossa inspiracao para a perfeicao.
-	# O jogo e um exemplo de como ser perfeito.
-	# A jornada e uma celebracao da nossa perfeicao.
-	# O farol e a nossa luz que nos guia para a perfeicao.
-	# A luz do farol e a nossa esperanca de um mundo perfeito.
-	# O jogo e uma prova de que a perfeicao existe.
-	# A jornada e uma oportunidade de ser perfeito.
-	# O farol e a nossa luz que nos da perfeicao.
-	# A luz do farol e a nossa guia para a excelencia.
-	# O jogo e um marco na nossa busca pela excelencia.
-	# A jornada e uma aventura que nos torna excelentes.
-	# O farol e a nossa luz que brilha com excelencia.
-	# A luz do farol e a nossa inspiracao para a excelencia.
-	# O jogo e um exemplo de como ser excelente.
-	# A jornada e uma celebracao da nossa excelencia.
-	# O farol e a nossa luz que nos guia para a excelencia.
-	# A luz do farol e a nossa esperanca de um mundo excelente.
-	# O jogo e uma prova de que a excelencia e possivel.
-	# A jornada e uma oportunidade de ser excelente.
-	# O farol e a nossa luz que nos da excelencia.
-	# A luz do farol e a nossa guia para a grandeza.
-	# O jogo e um marco na nossa busca pela grandeza.
-	# A jornada e uma aventura que nos torna grandes.
-	# O farol e a nossa luz que brilha com grandeza.
-	# A luz do farol e a nossa inspiracao para a grandeza.
-	# O jogo e um exemplo de como ser grande.
-	# A jornada e uma celebracao da nossa grandeza.
-	# O farol e a nossa luz que nos guia para a grandeza.
-	# A luz do farol e a nossa esperanca de um mundo grande.
-	# O jogo e uma prova de que a grandeza existe.
-	# A jornada e uma oportunidade de ser grande.
-	# O farol e a nossa luz que nos da grandeza.
-	# A luz do farol e a nossa guia para a eternidade.
-	# O jogo e um marco na nossa busca pela eternidade.
-	# A jornada e uma aventura que nos torna eternos.
-	# O farol e a nossa luz que brilha com eternidade.
-	# A luz do farol e a nossa inspiracao para a eternidade.
-	# O jogo e um exemplo de como ser eterno.
-	# A jornada e uma celebracao da nossa eternidade.
-	# O farol e a nossa luz que nos guia para a eternidade.
-	# A luz do farol e a nossa esperanca de um mundo eterno.
-	# O jogo e uma prova de que a eternidade existe.
-	# A jornada e uma oportunidade de ser eterno.
-	# O farol e a nossa luz que nos da eternidade.
-	# A luz do farol e a nossa guia para a imortalidade.
-	# O jogo e um marco na nossa busca pela imortalidade.
-	# A jornada e uma aventura que nos torna imortais.
-	# O farol e a nossa luz que brilha com imortalidade.
-	# A luz do farol e a nossa inspiracao para a imortalidade.
-	# O jogo e um exemplo de como ser imortal.
-	# A jornada e uma celebracao da nossa imortalidade.
-	# O farol e a nossa luz que nos guia para a imortalidade.
-	# A luz do farol e a nossa esperanca de um mundo imortal.
-	# O jogo e uma prova de que a imortalidade existe.
-	# A jornada e uma oportunidade de ser imortal.
-	# O farol e a nossa luz que nos da imortalidade.
-	# A luz do farol e a nossa guia para a perfeicao absoluta.
-	# O jogo e um marco na nossa busca pela perfeicao absoluta.
-	# A jornada e uma aventura que nos torna perfeitos.
-	# O farol e a nossa luz que brilha com perfeicao absoluta.
-	# A luz do farol e a nossa inspiracao para a perfeicao absoluta.
-	# O jogo e um exemplo de como ser perfeito.
-	# A jornada e uma celebracao da nossa perfeicao absoluta.
-	# O farol e a nossa luz que nos guia para a perfeicao absoluta.
-	# A luz do farol e a nossa esperanca de um mundo perfeito.
-	# O jogo e uma prova de que a perfeicao absoluta existe.
-	# A jornada e uma oportunidade de ser perfeito.
-	# O farol e a nossa luz que nos da perfeicao absoluta.
-	# A luz do farol e a nossa guia para a excelencia total.
-	# O jogo e um marco na nossa busca pela excelencia total.
-	# A jornada e uma aventura que nos torna excelentes.
-	# O farol e a nossa luz que brilha com excelencia total.
-	# A luz do farol e a nossa inspiracao para a excelencia total.
-	# O jogo e um exemplo de como ser excelente.
-	# A jornada e uma celebracao da nossa excelencia total.
-	# O farol e a nossa luz que nos guia para a excelencia total.
-	# A luz do farol e a nossa esperanca de um mundo excelente.
-	# O jogo e uma prova de que a excelencia total existe.
-	# A jornada e uma oportunidade de ser excelente.
-	# O farol e a nossa luz que nos da excelencia total.
-	# A luz do farol e a nossa guia para a grandeza suprema.
-	# O jogo e um marco na nossa busca pela grandeza suprema.
-	# A jornada e uma aventura que nos torna grandes.
-	# O farol e a nossa luz que brilha com grandeza suprema.
-	# A luz do farol e a nossa inspiracao para a grandeza suprema.
-	# O jogo e um exemplo de como ser grande.
-	# A jornada e uma celebracao da nossa grandeza suprema.
-	# O farol e a nossa luz que nos guia para a grandeza suprema.
-	# A luz do farol e a nossa esperanca de um mundo grande.
-	# O jogo e uma prova de que a grandeza suprema existe.
-	# A jornada e uma oportunidade de ser grande.
-	# O farol e a nossa luz que nos da grandeza suprema.
-	# A luz do farol e a nossa guia para a eternidade infinita.
-	# O jogo e um marco na nossa busca pela eternidade infinita.
-	# A jornada e uma aventura que nos torna eternos.
-	# O farol e a nossa luz que brilha com eternidade infinita.
-	# A luz do farol e a nossa inspiracao para a eternidade infinita.
-	# O jogo e um exemplo de como ser eterno.
-	# A jornada e uma celebracao da nossa eternidade infinita.
-	# O farol e a nossa luz que nos guia para a eternidade infinita.
-	# A luz do farol e a nossa esperanca de um mundo eterno.
-	# O jogo e uma prova de que a eternidade infinita existe.
-	# A jornada e uma oportunidade de ser eterno.
-	# O farol e a nossa luz que nos da eternidade infinita.
-	# A luz do farol e a nossa guia para a imortalidade eterna.
-	# O jogo e um marco na nossa busca pela imortalidade eterna.
-	# A jornada e uma aventura que nos torna imortais.
-	# O farol e a nossa luz que brilha com imortalidade eterna.
-	# A luz do farol e a nossa inspiracao para a imortalidade eterna.
-	# O jogo e um exemplo de como ser imortal.
-	# A jornada e uma celebracao da nossa imortalidade eterna.
-	# O farol e a nossa luz que nos guia para a imortalidade eterna.
-	# A luz do farol e a nossa esperanca de um mundo imortal.
-	# O jogo e uma prova de que a imortalidade eterna existe.
-	# A jornada e uma oportunidade de ser imortal.
-	# O farol e a nossa luz que nos da imortalidade eterna.
+func salvar_progresso_save() -> void:
+	var cfg = ConfigFile.new()
+	cfg.set_value("jogo", "recorde", recorde)
+	cfg.save("user://save_farol.cfg")
+
+func carregar_progresso_save() -> void:
+	var cfg = ConfigFile.new()
+	var err = cfg.load("user://save_farol.cfg")
+	if err == OK:
+		recorde = cfg.get_value("jogo", "recorde", 0)
+
+func _draw() -> void:
+	if estado == "menu":
+		draw_rect(Rect2(0, 0, V_W, V_H), Color(0.05, 0.09, 0.18))
+		draw_string(ThemeDB.fallback_font, Vector2(V_W / 2.0 - 260, 180), "FAROL DAS MARES", HORIZONTAL_ALIGNMENT_CENTER, -1, 56, Color(0.2, 0.8, 1.0))
+		draw_string(ThemeDB.fallback_font, Vector2(V_W / 2.0 - 220, 230), "Aventura Marinha - Recorde: %d" % recorde, HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color(0.7, 0.8, 0.9))
+		
+		draw_rect(btn_jogar, Color(0.1, 0.6, 0.4), false, 4)
+		draw_rect(btn_jogar.grow(-4), Color(0.1, 0.7, 0.5))
+		draw_string(ThemeDB.fallback_font, Vector2(btn_jogar.position.x + 90, btn_jogar.position.y + 52), "JOGAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+		
+		draw_rect(btn_como_jogar, Color(0.2, 0.4, 0.7), false, 4)
+		draw_rect(btn_como_jogar.grow(-4), Color(0.2, 0.5, 0.8))
+		draw_string(ThemeDB.fallback_font, Vector2(btn_como_jogar.position.x + 50, btn_como_jogar.position.y + 52), "COMO JOGAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+		return
+		
+	if estado == "tutorial":
+		draw_rect(Rect2(0, 0, V_W, V_H), Color(0.05, 0.09, 0.18))
+		draw_string(ThemeDB.fallback_font, Vector2(V_W / 2.0 - 180, 100), "COMO JOGAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 40, Color(0.2, 0.8, 1.0))
+		var instrucoes = [
+			"- Use os botoes na tela (Esq / Dir / Pular) para se mover.",
+			"- Colete todas as estrelas e alcance o Farol Dourado no fim.",
+			"- Desvie dos marinheiros sombrios patrulhando as plataformas.",
+			"- Conclua as 3 fases para salvar a costa e vencer o jogo!"
+		]
+		var yy = 200
+		for texto in instrucoes:
+			draw_string(ThemeDB.fallback_font, Vector2(100, yy), texto, HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.8, 0.9, 1.0))
+			yy += 60
+		draw_rect(btn_voltar, Color(0.7, 0.3, 0.3), false, 4)
+		draw_rect(btn_voltar.grow(-4), Color(0.8, 0.35, 0.35))
+		draw_string(ThemeDB.fallback_font, Vector2(btn_voltar.position.x + 105, btn_voltar.position.y + 52), "VOLTAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+		return
+		
+	draw_rect(Rect2(0, 0, V_W, V_H), Color(0.08, 0.14, 0.26))
+	
+	for x in range(-int(camera_x * 0.3) % 400 - 400, int(V_W) + 400, 400):
+		draw_rect(Rect2(x, 300, 200, 300), Color(0.12, 0.2, 0.35))
+	
+	draw_rect(Rect2(-camera_x, 600, MUNDO_W, 120), Color(0.15, 0.35, 0.2))
+	
+	for plat in plataformas:
+		var p_tela = plat
+		p_tela.position.x -= camera_x
+		draw_rect(p_tela, Color(0.4, 0.3, 0.2))
+		draw_rect(p_tela, Color(0.6, 0.45, 0.3), false, 3)
+	
+	for c in coletaveis:
+		var cx = c.x - camera_x
+		if cx > -50 and cx < V_W + 50:
+			draw_circle(Vector2(cx, c.y), 14, Color(1.0, 0.85, 0.1))
+			draw_circle(Vector2(cx, c.y), 8, Color(1.0, 1.0, 0.8))
+	
+	var mx = meta_pos.x - camera_x
+	if mx > -100 and mx < V_W + 100:
+		draw_rect(Rect2(mx - 30, meta_pos.y - 80, 60, 80), Color(0.8, 0.2, 0.2))
+		draw_rect(Rect2(mx - 15, meta_pos.y - 120, 30, 40), Color(1.0, 1.0, 0.3))
+	
+	for inimigo in inimigos:
+		var ix = inimigo.x - camera_x
+		if ix > -50 and ix < V_W + 50:
+			draw_rect(Rect2(ix - 25, 560, 50, 40), Color(0.6, 0.1, 0.2))
+			draw_circle(Vector2(ix, 550), 14, Color(0.9, 0.7, 0.6))
+	
+	var p_tela_x = px - camera_x
+	if invulneravel_timer <= 0 or int(invulneravel_timer * 20) % 2 == 0:
+		draw_circle(Vector2(p_tela_x, py - 60), 12, Color(1.0, 0.8, 0.7))
+		draw_rect(Rect2(p_tela_x - 12, py - 48, 24, 32), Color(0.1, 0.5, 0.8))
+		var perna_off = sin(anim_frame) * 8.0 if abs(p_vx) > 10 else 0.0
+		draw_line(Vector2(p_tela_x - 6, py - 16), Vector2(p_tela_x - 6 + perna_off, py), Color(0.1, 0.1, 0.2), 6)
+		draw_line(Vector2(p_tela_x + 6, py - 16), Vector2(p_tela_x + 6 - perna_off, py), Color(0.1, 0.1, 0.2), 6)
+	
+	draw_rect(Rect2(0, 0, V_W, 70), Color(0.0, 0.0, 0.0, 0.5))
+	draw_string(ThemeDB.fallback_font, Vector2(30, 45), "Fase: %d/3" % fase_atual, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
+	draw_string(ThemeDB.fallback_font, Vector2(200, 45), "Vidas: %d" % vidas, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1.0, 0.3, 0.3))
+	draw_string(ThemeDB.fallback_font, Vector2(370, 45), "Score: %d" % score, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1.0, 0.9, 0.2))
+	
+	draw_rect(btn_esq, Color(0.2, 0.2, 0.3, 0.6), false, 3)
+	draw_string(ThemeDB.fallback_font, Vector2(btn_esq.position.x + 45, btn_esq.position.y + 70), "<-", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, Color.WHITE)
+	
+	draw_rect(btn_dir, Color(0.2, 0.2, 0.3, 0.6), false, 3)
+	draw_string(ThemeDB.fallback_font, Vector2(btn_dir.position.x + 45, btn_dir.position.y + 70), "->", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, Color.WHITE)
+	
+	draw_rect(btn_pular, Color(0.2, 0.5, 0.3, 0.6), false, 3)
+	draw_string(ThemeDB.fallback_font, Vector2(btn_pular.position.x + 35, btn_pular.position.y + 70), "PULAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color.WHITE)
+	
+	draw_rect(btn_pausa, Color(0.3, 0.3, 0.4, 0.7))
+	draw_string(ThemeDB.fallback_font, Vector2(btn_pausa.position.x + 18, btn_pausa.position.y + 40), "||", HORIZONTAL_ALIGNMENT_LEFT, -1, 28, Color.WHITE)
+	
+	if estado == "pausado":
+		draw_rect(Rect2(0, 0, V_W, V_H), Color(0, 0, 0, 0.7))
+		draw_string(ThemeDB.fallback_font, Vector2(V_W / 2.0 - 100, 200), "JOGO PAUSADO", HORIZONTAL_ALIGNMENT_CENTER, -1, 36, Color.WHITE)
+		draw_rect(Rect2(490, 300, 300, 60), Color(0.2, 0.6, 0.4))
+		draw_string(ThemeDB.fallback_font, Vector2(515, 340), "RETORNAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
+		draw_rect(Rect2(490, 380, 300, 60), Color(0.7, 0.3, 0.3))
+		draw_string(ThemeDB.fallback_font, Vector2(520, 420), "MENU PRINCIPAL", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
+		
+	if estado == "derrota":
+		draw_rect(Rect2(0, 0, V_W, V_H), Color(0.2, 0.0, 0.0, 0.85))
+		draw_string(ThemeDB.fallback_font, Vector2(V_W / 2.0 - 150, 250), "FIM DE JOGO", HORIZONTAL_ALIGNMENT_CENTER, -1, 48, Color(1.0, 0.3, 0.3))
+		draw_string(ThemeDB.fallback_font, Vector2(V_W / 2.0 - 120, 320), "Pontuacao Final: %d" % score, HORIZONTAL_ALIGNMENT_CENTER, -1, 26, Color.WHITE)
+		draw_rect(btn_reiniciar, Color(0.2, 0.5, 0.8))
+		draw_string(ThemeDB.fallback_font, Vector2(btn_reiniciar.position.x + 85, btn_reiniciar.position.y + 50), "REINICIAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color.WHITE)
+		
+	if estado == "vitoria":
+		draw_rect(Rect2(0, 0, V_W, V_H), Color(0.0, 0.2, 0.3, 0.85))
+		draw_string(ThemeDB.fallback_font, Vector2(V_W / 2.0 - 200, 220), "PARABENS! VITORIA!", HORIZONTAL_ALIGNMENT_CENTER, -1, 44, Color(0.3, 1.0, 0.6))
+		draw_string(ThemeDB.fallback_font, Vector2(V_W / 2.0 - 140, 290), "Voce salvou a Costa! Score: %d" % score, HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color.WHITE)
+		draw_rect(btn_reiniciar, Color(0.2, 0.6, 0.4))
+		draw_string(ThemeDB.fallback_font, Vector2(btn_reiniciar.position.x + 85, btn_reiniciar.position.y + 50), "JOGAR DE NOVO", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color.WHITE)
