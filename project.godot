@@ -1,11 +1,15 @@
 [application]
-config/name="Farol das Mares"
+config_version=5
 run/main_scene="res://main.tscn"
+config/name="Farol das Mares"
 config/features=PackedStringArray("4.5", "GL Compatibility")
+
 [display]
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
 [rendering]
 renderer/rendering_method="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
