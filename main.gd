@@ -246,12 +246,12 @@ func _draw():
 		draw_circle(Vector2(px, py), 25, Color(1, 1, 1, 0.15))
 
 	if state == "MENU":
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 220, vp.y * 0.3), "FAROL DAS MARES", HORIZONTAL_ALIGNMENT_CENTER, -1, 56, Color(1, 1, 1))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 180, vp.y * 0.38), "Aventura Marinha Épica", HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color(0.7, 0.9, 1.0))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 220, vp.y * 0.3), "FAROL DAS MARES", HORIZONTAL_ALIGNMENT_LEFT, -1, 56, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 180, vp.y * 0.38), "Aventura Marinha Épica", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(0.7, 0.9, 1.0))
 		
 		# Botão Iniciar
 		draw_rect(Rect2(vp.x * 0.3, vp.y * 0.55, vp.x * 0.4, 90), Color(0.2, 0.6, 0.4))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 70, vp.y * 0.615), "INICIAR JOGO", HORIZONTAL_ALIGNMENT_CENTER, -1, 32, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 70, vp.y * 0.615), "INICIAR JOGO", HORIZONTAL_ALIGNMENT_LEFT, -1, 32, Color(1, 1, 1))
 		return
 
 	# Mundo do Jogo com Offset de Câmera
@@ -288,7 +288,7 @@ func _draw():
 		# Barra de Vida do Chefe
 		draw_rect(Rect2(vp.x * 0.5 - 200, 70, 400, 25), Color(0.2, 0.2, 0.2))
 		draw_rect(Rect2(vp.x * 0.5 - 200, 70, 400 * (boss_hp / 200.0), 25), Color(0.9, 0.2, 0.2))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 60, 90), "GUARDIÃO DAS ÁGUAS", HORIZONTAL_ALIGNMENT_CENTER, -1, 16, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 60, 90), "GUARDIÃO DAS ÁGUAS", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, Color(1, 1, 1))
 
 	# Jogador (Bonequinho com corpo articulado e animação)
 	var p_scr = player_pos - Vector2(camera_x, 0) + shake_offset
@@ -311,49 +311,49 @@ func _draw():
 
 	# Tutorial inicial
 	if game_time < 6.0:
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 250, vp.y * 0.25), "Use os botões na tela para andar e pular! Colete estrelas e derrote caranguejos.", HORIZONTAL_ALIGNMENT_CENTER, -1, 20, Color(1, 1, 0))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 250, vp.y * 0.25), "Use os botões na tela para andar e pular! Colete estrelas e derrote caranguejos.", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 0))
 
 	# Botões de Toque (Mobile Multitouch)
 	var btn_size = 90
 	# Esquerda (<)
 	draw_rect(Rect2(30, vp.y - 130, btn_size, btn_size), Color(1, 1, 1, 0.25))
-	draw_string(ThemeDB.fallback_font, Vector2(65, vp.y - 70), "<", HORIZONTAL_ALIGNMENT_CENTER, -1, 38, Color(1, 1, 1))
+	draw_string(ThemeDB.fallback_font, Vector2(65, vp.y - 70), "<", HORIZONTAL_ALIGNMENT_LEFT, -1, 38, Color(1, 1, 1))
 
 	# Direita (>)
 	draw_rect(Rect2(140, vp.y - 130, btn_size, btn_size), Color(1, 1, 1, 0.25))
-	draw_string(ThemeDB.fallback_font, Vector2(175, vp.y - 70), ">", HORIZONTAL_ALIGNMENT_CENTER, -1, 38, Color(1, 1, 1))
+	draw_string(ThemeDB.fallback_font, Vector2(175, vp.y - 70), ">", HORIZONTAL_ALIGNMENT_LEFT, -1, 38, Color(1, 1, 1))
 
 	# Pulo (Direita Inferior)
 	draw_rect(Rect2(vp.x - 140, vp.y - 130, btn_size, btn_size), Color(1, 0.3, 0.3, 0.35))
-	draw_string(ThemeDB.fallback_font, Vector2(vp.x - 95, vp.y - 75), "PULO", HORIZONTAL_ALIGNMENT_CENTER, -1, 22, Color(1, 1, 1))
+	draw_string(ThemeDB.fallback_font, Vector2(vp.x - 95, vp.y - 75), "PULO", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1))
 
 	# Botão Pausa (Canto Superior Direito)
 	draw_rect(Rect2(vp.x - 110, 20, 90, 50), Color(0.3, 0.3, 0.3, 0.6))
-	draw_string(ThemeDB.fallback_font, Vector2(vp.x - 65, 52), "PAUSA", HORIZONTAL_ALIGNMENT_CENTER, -1, 18, Color(1, 1, 1))
+	draw_string(ThemeDB.fallback_font, Vector2(vp.x - 65, 52), "PAUSA", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1))
 
 	# Telas de Pausa / Game Over / Vitória
 	if state == "PAUSED":
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(0, 0, 0, 0.65))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 130, vp.y * 0.35), "JOGO PAUSADO", HORIZONTAL_ALIGNMENT_CENTER, -1, 40, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 130, vp.y * 0.35), "JOGO PAUSADO", HORIZONTAL_ALIGNMENT_LEFT, -1, 40, Color(1, 1, 1))
 		
 		draw_rect(Rect2(vp.x * 0.3, vp.y * 0.45, vp.x * 0.4, 75), Color(0.2, 0.6, 0.4))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 65, vp.y * 0.5), "RETORNAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 24, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 65, vp.y * 0.5), "RETORNAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 1, 1))
 		
 		draw_rect(Rect2(vp.x * 0.3, vp.y * 0.6, vp.x * 0.4, 75), Color(0.6, 0.2, 0.2))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 50, vp.y * 0.65), "MENU PRINCIPAL", HORIZONTAL_ALIGNMENT_CENTER, -1, 22, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 50, vp.y * 0.65), "MENU PRINCIPAL", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1))
 
 	if state == "GAMEOVER":
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.25, 0.0, 0.0, 0.8))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 160, vp.y * 0.38), "FIM DE JOGO", HORIZONTAL_ALIGNMENT_CENTER, -1, 48, Color(1, 1, 1))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 120, vp.y * 0.46), "O mar levou suas forças...", HORIZONTAL_ALIGNMENT_CENTER, -1, 20, Color(0.9, 0.7, 0.7))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 160, vp.y * 0.38), "FIM DE JOGO", HORIZONTAL_ALIGNMENT_LEFT, -1, 48, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 120, vp.y * 0.46), "O mar levou suas forças...", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(0.9, 0.7, 0.7))
 		
 		draw_rect(Rect2(vp.x * 0.3, vp.y * 0.58, vp.x * 0.4, 85), Color(0.2, 0.6, 0.4))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 65, vp.y * 0.64), "REINICIAR", HORIZONTAL_ALIGNMENT_CENTER, -1, 30, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 65, vp.y * 0.64), "REINICIAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1, 1, 1))
 
 	if state == "VICTORY":
 		draw_rect(Rect2(Vector2.ZERO, vp), Color(0.0, 0.2, 0.3, 0.85))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 180, vp.y * 0.35), "VITÓRIA ÉPICA!", HORIZONTAL_ALIGNMENT_CENTER, -1, 48, Color(1, 0.9, 0.2))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 200, vp.y * 0.44), "Você iluminou o Farol das Mares! Score Final: " + str(score), HORIZONTAL_ALIGNMENT_CENTER, -1, 22, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 180, vp.y * 0.35), "VITÓRIA ÉPICA!", HORIZONTAL_ALIGNMENT_LEFT, -1, 48, Color(1, 0.9, 0.2))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 200, vp.y * 0.44), "Você iluminou o Farol das Mares! Score Final: " + str(score), HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1))
 		
 		draw_rect(Rect2(vp.x * 0.3, vp.y * 0.58, vp.x * 0.4, 85), Color(0.2, 0.6, 0.4))
-		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 90, vp.y * 0.64), "JOGAR NOVAMENTE", HORIZONTAL_ALIGNMENT_CENTER, -1, 26, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(vp.x * 0.5 - 90, vp.y * 0.64), "JOGAR NOVAMENTE", HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1))
