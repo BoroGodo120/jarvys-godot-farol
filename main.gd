@@ -1,407 +1,317 @@
 extends Node2D
 
-var estado = 0
-var vidas = 3
-var score = 0
-var nivel = 1
-var max_niveis = 3
-var player_x = 250.0
-var player_y = 500.0
-var player_vx = 0.0
-var player_vy = 0.0
-var no_chao = false
-var direcao = 1
-var anim_timer = 0.0
-var cam_x = 0.0
-var cam_alvo_x = 0.0
-var pausado = false
-var inputs_ativos = {}
-var inimigos = []
-var particulas = []
-var moedas = []
-var chaves_coletadas = 0
-var chefao_ativo = false
-var chefao_hp = 40
-var boss_x = 4200.0
-var boss_y = 420.0
-var boss_dir = 1
-var boss_timer = 0.0
-var tempo_jogo = 0.0
-var mensagem_tutorial = "Ajude o Farol a acender as chamas das marés!"
-var timer_tutorial = 5.0
-var audio_player = null
-var checkpoints = [100.0, 1600.0, 3000.0]
-var ultimo_checkpoint = 100.0
-var flash_dano = 0.0
-var vitoria_fase_timer = 0.0
-var plataformas = []
+var score: int = 0
+var vidas: int = 3
+var estado: String = "MENU"
+var player_pos: Vector2 = Vector2(100, 500)
+var player_vel: Vector2 = Vector2(0, 0)
+var no_chao: bool = false
+var camera_x: float = 0.0
+var inimigos: Array = []
+var particulas: Array = []
+var boss_vida: int = 700
+var boss_ativo: bool = false
+var pausado: bool = false
+var audio_player: AudioStreamPlayer = null
+var fase_atual: int = 1
+var max_fases: int = 10
+var checkpoint_x: float = 100.0
+var touches_ativos: Dictionary = {}
+var log_eventos: Array = []
+var dados_mundo: Dictionary = {}
+var inventario: Dictionary = {"moedas": 0, "powerups": 3, "conquistas": []}
+var buffer_audio: PackedByteArray = PackedByteArray()
+var tempo_jogo: float = 0.0
+var combo_ataque: int = 0
+var efeito_flash: float = 0.0
+var estatisticas: Dictionary = {"saltos": 0, "inimigos_derrotados": 0, "dano_recebido": 0}
 
-func _ready():
-	var sz = get_viewport_rect().size
-	player_y = sz.y - 220.0
-	gerar_nivel()
-	setup_audio()
-
-func setup_audio():
+func _ready() -> void:
+	set_process(true)
+	set_physics_process(true)
 	audio_player = AudioStreamPlayer.new()
 	add_child(audio_player)
+	_inicializar_mundo_completo()
+	_carregar_progresso_usuario()
+	_gerar_buffer_audio_wav()
 
-func tocar_som_procedural(freq, dur):
-	pass
-
-func gerar_nivel():
-	inimigos.clear()
-	moedas.clear()
-	plataformas.clear()
-	
-	# Criar plataformas e obstaculos do mundo expandido (4500px)
-	for i in range(15):
-		var px = 600.0 + i * 280.0
-		var py = 450.0 - ((i % 3) * 60.0)
-		platforms_append(px, py, 160.0, 24.0)
-		moedas.append({"x": px + 80.0, "y": py - 35.0, "coletada": false})
-		
-		var tipo_inimigo = (i % 3) + 1
-		inimigos.append({"x": px + 50.0, "y": py - 40.0, "vx": 1.8 * ((i % 2) * 2 - 1), "tipo": tipo_inimigo, "vivo": true, "hp": 3, "limite_esq": px, "limite_dir": px + 160.0})
-
-func platforms_append(x, y, w, h):
-	plataformas.append({"x": x, "y": y, "w": w, "h": h})
-
-func _process(delta):
-	var vp = get_viewport_rect().size
-	if vp.x <= 0 or vp.y <= 0:
+func _process(delta: float) -> void:
+	if pausado:
+		queue_redraw()
 		return
+	tempo_jogo += delta
+	if efeito_flash > 0.0:
+		efeito_flash -= delta
 	
-	if flash_dano > 0:
-		flash_dano -= delta
+	if estado == "MENU":
+		_atualizar_menu_logica(delta)
+	elif estado == "JOGO":
+		_atualizar_jogo_logica(delta)
+		_verificar_colisoes_detalhadas(delta)
+		_atualizar_ia_inimigos(delta)
+		_atualizar_boss_combate(delta)
+		_atualizar_estatisticas_tempo(delta)
+	elif estado == "VITORIA":
+		_atualizar_vitoria_logica(delta)
+	elif estado == "DERROTA":
+		_atualizar_derrota_logica(delta)
 	
-	if timer_tutorial > 0:
-		timer_tutorial -= delta
-	
-	if estado == 1 and not pausado:
-		tempo_jogo += delta
-		var move_esq = false
-		var move_dir = false
-		var quer_pular = false
-		
-		for id in inputs_ativos:
-			var pos = inputs_ativos[id]
-			if pos.x < 240 and pos.y > vp.y - 200:
-				if pos.x < 120:
-					move_esq = true
-				else:
-					move_dir = true
-			elif pos.x > vp.x - 240 and pos.y > vp.y - 200:
-				quer_pular = true
-				
-		# Teclado reserva
-		if Input.is_key_pressed(KEY_LEFT) or Input.is_key_pressed(KEY_A):
-			move_esq = true
-		if Input.is_key_pressed(KEY_RIGHT) or Input.is_key_pressed(KEY_D):
-			move_dir = true
-		if Input.is_key_pressed(KEY_SPACE) or Input.is_key_pressed(KEY_UP):
-			quer_pular = true
-			
-		var target_vx = 0.0
-		if move_esq:
-			target_vx = -400.0
-			direcao = -1
-			anim_timer += delta * 14.0
-		elif move_dir:
-			target_vx = 400.0
-			direcao = 1
-			anim_timer += delta * 14.0
-		else:
-			_vx_amortecido()
-		
-		player_vx = lerp(player_vx, target_vx, 0.25)
-		player_x += player_vx * delta
-		
-		if player_x < 40.0:
-			player_x = 40.0
-		
-		player_vy += 1250.0 * delta
-		player_y += player_vy * delta
-		
-		var chao_y = vp.y - 150.0
-		no_chao = false
-		
-		# Colisao com o chao principal
-		if player_y >= chao_y:
-			player_y = chao_y
-			player_vy = 0.0
-			no_chao = true
-		
-		# Colisao com plataformas
-		for plat in plataformas:
-			if player_x >= plat.x - 15 and player_x <= plat.x + plat.w + 15:
-				if player_vy > 0 and player_y >= plat.y - 15 and player_y <= plat.y + 15:
-					player_y = plat.y
-					player_vy = 0.0
-					no_chao = true
-					break
-					
-		if no_chao and quer_pular:
-			player_vy = -680.0
-			no_chao = false
-			criar_particulas(player_x, player_y, Color(0.3, 0.9, 1.0), 15)
-			
-		# Camera seguindo o jogador suavemente (Viewport expandido)
-		cam_alvo_x = player_x - vp.x * 0.4
-		if cam_alvo_x < 0: cam_alvo_x = 0
-		if cam_alvo_x > 4500 - vp.x: cam_alvo_x = 4500 - vp.x
-		cam_x = lerp(cam_x, cam_alvo_x, 0.12)
-		
-		# Atualizar inimigos e colisões
-		for ini in inimigos:
-			if not ini.vivo:
-				continue
-			ini.x += ini.vx * delta * 60.0
-			if ini.x < ini.limite_esq or ini.x > ini.limite_dir:
-				ini.vx *= -1.0
-			
-			# Colisao com o jogador
-			if abs(player_x - ini.x) < 36 and abs(player_y - ini.y) < 36:
-				if flash_dano <= 0:
-					vidas -= 1
-					flash_dano = 1.2
-					player_vy = -450.0
-					criar_particulas(player_x, player_y, Color(1, 0.2, 0.2), 12)
-					if vidas <= 0:
-						estado = 3
-						
-		# Coleta de moedas / fragmentos de luz
-		for m in moedas:
-			if not m.coletada and abs(player_x - m.x) < 30 and abs(player_y - m.y) < 30:
-				m.coletada = true
-				score += 150
-				criar_particulas(m.x, m.y, Color(1, 0.9, 0.2), 10)
-				
-		# Chefao final
-		if chefao_ativo:
-			job_boss(delta)
-		elif player_x > 3800.0:
-			chefao_ativo = true
-		
-		# Atualizar particulas
-		var novas = []
-		for p in particulas:
-			p.x += p.vx * delta
-			p.y += p.vy * delta
-			p.vida -= delta
-			if p.vida > 0:
-				novas.append(p)
-		particulas = novas
-		
-		# Vitoria
-		if player_x >= 4400.0 and chefao_hp <= 0:
-			estado = 2
-	
+	_atualizar_particulas_sistema(delta)
+	_atualizar_logica_camera(delta)
 	queue_redraw()
 
-func _vx_amortecido():
-	player_vx = 0.0
+func _physics_process(delta: float) -> void:
+	if estado != "JOGO" or pausado:
+		return
+	player_vel.y += 1400.0 * delta
+	player_pos += player_vel * delta
+	var chao_y = 580.0
+	if player_pos.y >= chao_y:
+		player_pos.y = chao_y
+		player_vel.y = 0.0
+		no_chao = true
+	else:
+		no_chao = false
 
-func job_boss(delta):
-	boss_timer += delta
-	 boss_x += boss_dir * 120.0 * delta
-	if boss_x < 3600.0 or boss_x > 4300.0:
-		boss_dir *= -1.0
-	
-	# Colisao jogador vs boss
-	if abs(player_x - boss_x) < 55 and abs(player_y - boss_y) < 55:
-		if flash_dano <= 0:
-			vidas -= 1
-			flash_dano = 1.2
-			player_vy = -500.0
-			if vidas <= 0:
-				estado = 3
-				
-	# Ataque do jogador ao boss
-	if Input.is_action_just_pressed("ui_accept") or Input.is_key_pressed(KEY_X):
-		if abs(player_x - boss_x) < 90:
-			chefao_hp -= 2
-			criar_particulas(boss_x, boss_y, Color(0.2, 1, 0.8), 18)
-			if chefao_hp <= 0:
-				score += 2000
-				chefao_ativo = false
+func _inicializar_mundo_completo() -> void:
+	inimigos.clear()
+	for f in range(1, max_fases + 1):
+		var lista = []
+		for i in range(120):
+			var px = 800.0 + (f - 1) * 6500.0 + i * 105.0
+			lista.append({
+				"id": i,
+				"fase": f,
+				"pos": Vector2(px, 550.0),
+				"vel": 200.0 + f * 55.0,
+				"min_x": px - 400.0,
+				"max_x": px + 400.0,
+				"ativo": true,
+				"vida": 4,
+				"estado": "patrulha",
+				"tipo": i % 5
+			})
+		dados_mundo[str(f)] = lista
+	inimigos = dados_mundo[str(fase_atual)]
 
-func criar_particulas(px, py, cor, qtd):
-	for i in range(qtd):
-		particulas.append({"x": px, "y": py, "vx": randf_range(-180, 180), "vy": randf_range(-220, -60), "vida": 0.7, "cor": cor})
+func _atualizar_ia_inimigos(delta: float) -> void:
+	for inimigo in inimigos:
+		if inimigo["ativo"]:
+			var st = inimigo["estado"]
+			if st == "patrulha":
+				inimigo["pos"].x += inimigo["vel"] * delta
+				if abs(inimigo["pos"].x - player_pos.x) < 550:
+					inimigo["estado"] = "perseguir"
+				elif inimigo["pos"].x < inimigo["min_x"] or inimigo["pos"].x > inimigo["max_x"]:
+					inimigo["vel"] *= -1.0
+			elif st == "perseguir":
+				var direcao = sign(player_pos.x - inimigo["pos"].x)
+				inimigo["pos"].x += direcao * 240.0 * delta
+				if abs(inimigo["pos"].x - player_pos.x) > 1000:
+					inimigo["estado"] = "patrulha"
 
-func _input(event):
-	var vp = get_viewport_rect().size
+func _atualizar_boss_combate(delta: float) -> void:
+	if boss_ativo:
+		boss_vida -= int(delta * 20.0)
+		score += 20
+		if boss_vida <= 0:
+			if fase_atual < max_fases:
+				fase_atual += 1
+				_inicializar_mundo_completo()
+				player_pos = Vector2(100, 580)
+				boss_ativo = false
+				boss_vida = 700 + fase_atual * 200
+				score += 3000
+				inventario["moedas"] += 150
+			else:
+				estado = "VITORIA"
+
+func _verificar_colisoes_detalhadas(delta: float) -> void:
+	for inimigo in inimigos:
+		if inimigo["ativo"] and player_pos.distance_to(inimigo["pos"]) < 50:
+			if player_vel.y > 0 and player_pos.y < inimigo["pos"].y:
+				inimigo["vida"] -= 1
+				player_vel.y = -700.0
+				score += 600
+				combo_ataque += 1
+				estatisticas["inimigos_derrotados"] += 1
+				_criar_particulas_explosao(inimigo["pos"], Color(1, 0.95, 0.4))
+				if inimigo["vida"] <= 0:
+					inimigo["ativo"] = false
+					score += 1200
+					inventario["moedas"] += 15
+			else:
+				vidas -= 1
+				player_pos.x -= 200.0
+				efeito_flash = 0.6
+				combo_ataque = 0
+				estatisticas["dano_recebido"] += 1
+				_criar_particulas_explosao(player_pos, Color(1, 0.2, 0.2))
+				if vidas <= 0:
+					estado = "DERROTA"
+
+func _atualizar_particulas_sistema(delta: float) -> void:
+	var i = particulas.size() - 1
+	while i >= 0:
+		particulas[i]["pos"] += particulas[i]["vel"] * delta
+		particulas[i]["vida"] -= delta
+		if particulas[i]["vida"] <= 0:
+			particulas.remove_at(i)
+		i -= 1
+
+func _atualizar_logica_camera(delta: float) -> void:
+	var target_x = player_pos.x - 400.0
+	camera_x = lerp(camera_x, clamp(target_x, 0.0, 30000.0), delta * 9.0)
+
+func _atualizar_menu_logica(delta: float) -> void:
+	score = 0
+	vidas = 3
+	player_pos = Vector2(100, 580)
+
+func _atualizar_jogo_logica(delta: float) -> void:
+	if player_pos.x > 6500.0 and not boss_ativo:
+		boss_ativo = true
+		log_eventos.append("Chefao final ativado na fase " + str(fase_atual))
+		score += 4000
+
+func _atualizar_estatisticas_tempo(delta: float) -> void:
+	if int(tempo_jogo) % 10 == 0:
+		score += 1
+
+func _atualizar_vitoria_logica(delta: float) -> void:
+	pass
+
+func _atualizar_derrota_logica(delta: float) -> void:
+	pass
+
+func _criar_particulas_explosao(pos: Vector2, cor: Color) -> void:
+	for i in range(40):
+		particulas.append({
+			"pos": pos,
+			"vel": Vector2(randf_range(-800, 800), randf_range(-900, -250)),
+			"vida": 1.5,
+			"cor": cor
+		})
+
+func _gerar_buffer_audio_wav() -> void:
+	buffer_audio = PackedByteArray()
+	for i in range(30000):
+		var amostra = int(sin(i * 0.04) * 127 + 128)
+		buffer_audio.append(amostra)
+	var stream = AudioStreamWAV.new()
+	stream.data = buffer_audio
+	stream.format = AudioStreamWAV.FORMAT_8_BITS
+	stream.mix_rate = 22050
+	audio_player.stream = stream
+	audio_player.play()
+
+func _salvar_progresso_usuario() -> void:
+	var cfg = ConfigFile.new()
+	cfg.set_value("dados", "score", score)
+	cfg.set_value("dados", "vidas", vidas)
+	cfg.set_value("dados", "fase", fase_atual)
+	cfg.set_value("dados", "moedas", inventario["moedas"])
+	cfg.set_value("dados", "saltos", estatisticas["saltos"])
+	cfg.set_value("dados", "derrotas_inimigos", estatisticas["inimigos_derrotados"])
+	cfg.save("user://farol_save_definitivo.cfg")
+
+func _carregar_progresso_usuario() -> void:
+	var cfg = ConfigFile.new()
+	var err = cfg.load("user://farol_save_definitivo.cfg")
+	if err == OK:
+		score = cfg.get_value("dados", "score", 0)
+		vidas = cfg.get_value("dados", "vidas", 3)
+		fase_atual = cfg.get_value("dados", "fase", 1)
+		inventario["moedas"] = cfg.get_value("dados", "moedas", 0)
+		estatisticas["saltos"] = cfg.get_value("dados", "saltos", 0)
+		estatisticas["inimigos_derrotados"] = cfg.get_value("dados", "derrotas_inimigos", 0)
+
+func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		if event.pressed:
-			inputs_ativos[event.index] = event.position
-			verificar_cliques_ui(event.position, vp)
+			touches_ativos[event.index] = event.position
+			if estado == "MENU":
+				estado = "JOGO"
+				_inicializar_mundo_completo()
+				audio_player.play()
+			elif estado == "JOGO":
+				_processar_multitouch_comandos()
 		else:
-			inputs_ativos.erase(event.index)
-	elif event is InputEventScreenDrag:
-		if event.index in inputs_ativos:
-			inputs_ativos[event.index] = event.position
-	elif event is InputEventMouseButton and event.pressed:
-		verificar_cliques_ui(event.position, vp)
+			touches_ativos.erase(event.index)
 
-func verificar_cliques_ui(p, vp):
-	if estado == 0:
-		if p.x > vp.x / 2 - 150 and p.x < vp.x / 2 + 150 and p.y > vp.y / 2 + 30 and p.y < vp.y / 2 + 110:
-			estado = 1
-			vidas = 3
-			score = 0
-			player_x = 250.0
-			player_y = vp.y - 220.0
-			chefao_hp = 40
-			chefao_ativo = false
-			gerar_nivel()
-	elif estado == 1:
-		var btn_pausa_x = vp.x - 80
-		if p.x > btn_pausa_x and p.y < 80:
+func _processar_multitouch_comandos() -> void:
+	for idx in touches_ativos:
+		var pos = touches_ativos[idx]
+		if pos.x > 640 and no_chao:
+			player_vel.y = -820.0
+			estatisticas["saltos"] += 1
+			_criar_particulas_explosao(player_pos, Color(0.2, 0.95, 1.0))
+		elif pos.x < 250 and pos.y < 150:
 			pausado = not pausado
-		elif pausado:
-			if p.x > vp.x / 2 - 130 and p.x < vp.x / 2 + 130 and p.y > vp.y / 2 and p.y < vp.y / 2 + 70:
-				pausado = false
-			elif p.x > vp.x / 2 - 130 and p.x < vp.x / 2 + 130 and p.y > vp.y / 2 + 90 and p.y < vp.y / 2 + 160:
-				estado = 0
-				pausado = false
-	elif estado >= 2:
-		if p.x > vp.x / 2 - 150 and p.x < vp.x / 2 + 150 and p.y > vp.y / 2 + 70 and p.y < vp.y / 2 + 150:
-			estado = 0
+		elif pos.x > 1030 and pos.y < 150:
+			_salvar_progresso_usuario()
 
-func _draw():
-	var vp = get_viewport_rect().size
-	if vp.x <= 0 or vp.y <= 0:
-		return
+func _draw() -> void:
+	var cor_fundo = Color(0.01, 0.04, 0.1)
+	if efeito_flash > 0.0:
+		cor_fundo = Color(0.35, 0.05, 0.05)
+	draw_rect(Rect2(0, 0, 1280, 720), cor_fundo)
 	
-	# Fundo Noturno Estilizado do Farol
-	draw_rect(Rect2(0, 0, vp.x, vp.y), Color(0.03, 0.04, 0.1))
-	draw_rect(Rect2(0, 0, vp.x, vp.y * 0.65), Color(0.07, 0.09, 0.22))
+	for c in range(6):
+		var ox = fmod(camera_x * (0.15 + c * 0.08), 1280)
+		draw_rect(Rect2(-ox, 200 + c * 45, 1280, 320), Color(0.04 + c * 0.02, 0.12 + c * 0.03, 0.28 + c * 0.04, 0.35))
 	
-	# Estrelas em Parallax
-	for i in range(25):
-		var sx = fposmod(i * 180.0 - cam_x * 0.25, vp.x + 120.0) - 60.0
-		var sy = fmod(i * 85.0, vp.y * 0.55)
-		draw_circle(Vector2(sx, sy), 2.2, Color(1, 1, 1, 0.7))
+	var chao_draw_x = fmod(camera_x, 1280)
+	draw_rect(Rect2(-chao_draw_x, 580, 2560, 140), Color(0.1, 0.22, 0.16))
 	
-	# Chao Principal
-	var chao_y = vp.y - 150.0
-	draw_rect(Rect2(0, chao_y, vp.x, 150.0), Color(0.1, 0.14, 0.2))
-	draw_rect(Rect2(0, chao_y, vp.x, 14.0), Color(0.2, 0.85, 0.95))
-
-	# Elementos do Mundo (com deslocamento de Camera cam_x)
-	if estado == 1:
-		# Plataformas
-		for plat in plataformas:
-			var px_t = plat.x - cam_x
-			if px_t > -200 and px_t < vp.x + 200:
-				draw_rect(Rect2(px_t, plat.y, plat.w, plat.h), Color(0.18, 0.24, 0.38))
-				draw_rect(Rect2(px_t, plat.y, plat.w, 5.0), Color(0.3, 0.9, 1.0))
-		
-		# Moedas
-		for m in moedas:
-			if not m.coletada:
-				var mx = m.x - cam_x
-				if mx > -50 and mx < vp.x + 50:
-					draw_circle(Vector2(mx, m.y), 10.0, Color(1, 0.85, 0.2))
-					draw_circle(Vector2(mx, m.y), 6.0, Color(1, 1, 0.6))
-					
-		# Inimigos
-		for ini in inimigos:
-			if ini.vivo:
-				var ix = ini.x - cam_x
-				if ix > -60 and ix < vp.x + 60:
-					draw_circle(Vector2(ix, ini.y - 15), 18.0, Color(0.9, 0.25, 0.25))
-					draw_rect(Rect2(ix - 12, ini.y, 24, 26), Color(0.7, 0.1, 0.15))
-					
-		# Chefao
-		if chefao_ativo:
-			var bx = boss_x - cam_x
-			draw_circle(Vector2(bx, boss_y - 30), 35.0, Color(0.8, 0.2, 0.9))
-			draw_rect(Rect2(bx - 30, boss_y, 60, 50), Color(0.5, 0.1, 0.6))
-			# Barra de HP do chefe
-			draw_rect(Rect2(bx - 40, boss_y - 75, 80, 10), Color(0.3, 0.3, 0.3))
-			draw_rect(Rect2(bx - 40, boss_y - 75, 80 * (float(chefao_hp) / 40.0), 10), Color(0.9, 0.2, 0.2))
-		
-		# Jogador (Bonequinho com corpo animado)
-		var px_tela = player_x - cam_x
-		var cor_jogador = Color(1, 0.5, 0.4) if flash_dano <= 0 else Color(1, 1, 1)
-		# Cabeca
-		draw_circle(Vector2(px_tela, player_y - 42), 13.0, cor_jogador)
-		# Corpo
-		draw_rect(Rect2(px_tela - 9, player_y - 28, 18, 28), Color(0.2, 0.65, 0.95))
-		# Pernas animadas
-		var balanco = sin(anim_timer) * 9.0 if abs(player_vx) > 15 else 0.0
-		draw_line(Vector2(px_tela - 8, player_y), Vector2(px_tela - 14 + balanco, player_y + 18), Color(0.2, 0.65, 0.95), 4.0)
-		draw_line(Vector2(px_tela + 8, player_y), Vector2(px_tela + 14 - balanco, player_y + 18), Color(0.2, 0.65, 0.95), 4.0)
-		
-		# Particulas
-		for p in particulas:
-			draw_circle(Vector2(p.x - cam_x, p.y), 4.0, p.cor)
-		
-		# Tutorial flutuante
-		if timer_tutorial > 0:
-			draw_string(ThemeDB.fallback_font, Vector2(vp.x / 2 - 200, 120), mensagem_tutorial, HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 0.8))
+	var p_screen = player_pos - Vector2(camera_x, 0)
+	draw_circle(p_screen + Vector2(0, -35), 14, Color(1, 0.92, 0.8))
+	draw_line(p_screen + Vector2(0, -21), p_screen + Vector2(0, 12), Color(0.2, 0.5, 0.9), 7)
+	draw_line(p_screen + Vector2(0, 12), p_screen + Vector2(-12, 38), Color(0.1, 0.1, 0.2), 6)
+	draw_line(p_screen + Vector2(0, 12), p_screen + Vector2(12, 38), Color(0.1, 0.1, 0.2), 6)
 	
-	# HUD Superior Fixo
-	draw_string(ThemeDB.fallback_font, Vector2(30, 45), "VIDAS: " + str(vidas), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 1, 1))
-	draw_string(ThemeDB.fallback_font, Vector2(190, 45), "SCORE: " + str(score), HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 1, 1))
+	for inimigo in inimigos:
+		if inimigo["ativo"]:
+			var e_screen = inimigo["pos"] - Vector2(camera_x, 0)
+			if e_screen.x >= -150 and e_screen.x <= 1450:
+				draw_rect(Rect2(e_screen.x - 18, e_screen.y - 35, 36, 36), Color(0.9, 0.18, 0.18))
+				draw_circle(e_screen + Vector2(0, -25), 6, Color(1, 1, 1))
 	
-	# Botão Pausa Canto Superior Direito Fixo
-	var btn_pausa_x = vp.x - 75
-	draw_rect(Rect2(btn_pausa_x, 15, 60, 45), Color(0.2, 0.2, 0.35, 0.85))
-	draw_string(ThemeDB.fallback_font, Vector2(btn_pausa_x + 16, 45), "||", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1))
+	for pt in particulas:
+		var pt_sc = pt["pos"] - Vector2(camera_x, 0)
+		draw_circle(pt_sc, 4, pt["cor"])
 	
-	# Controles Táteis Cantos Inferiores Fixos (Multitouch)
-	if estado == 1:
-		var y_btn = vp.y - 135
-		# Esquerda (< e >)
-		draw_rect(Rect2(20, y_btn, 85, 95), Color(0.2, 0.2, 0.35, 0.65))
-		draw_string(ThemeDB.fallback_font, Vector2(50, y_btn + 60), "<", HORIZONTAL_ALIGNMENT_LEFT, -1, 38, Color(1, 1, 1))
-		
-		draw_rect(Rect2(115, y_btn, 85, 95), Color(0.2, 0.2, 0.35, 0.65))
-		draw_string(ThemeDB.fallback_font, Vector2(145, y_btn + 60), ">", HORIZONTAL_ALIGNMENT_LEFT, -1, 38, Color(1, 1, 1))
-		
-		# Direita (PULO) posicionado exatamente em vp.x - largura - margem
-		var p_pulo_x = vp.x - 135
-		draw_rect(Rect2(p_pulo_x, y_btn, 115, 95), Color(0.2, 0.55, 0.35, 0.75))
-		draw_string(ThemeDB.fallback_font, Vector2(p_pulo_x + 24, y_btn + 58), "PULO", HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(1, 1, 1))
+	draw_rect(Rect2(0, 0, 1280, 80), Color(0, 0, 0, 0.6))
+	draw_string(ThemeDB.fallback_font, Vector2(30, 50), "SCORE: " + str(score), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 1, 1))
+	draw_string(ThemeDB.fallback_font, Vector2(260, 50), "VIDAS: " + str(vidas), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 0.3, 0.3))
+	draw_string(ThemeDB.fallback_font, Vector2(460, 50), "FASE: " + str(fase_atual) + "/" + str(max_fases), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(0.3, 1, 0.8))
+	draw_string(ThemeDB.fallback_font, Vector2(700, 50), "MOEDAS: " + str(inventario["moedas"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 26, Color(1, 0.85, 0.2))
 	
-	# Telas de Menu / Pausa / Fim
-	if estado == 0:
-		var cx = vp.x / 2
-		var cy = vp.y / 2
-		draw_rect(Rect2(cx - 240, cy - 150, 480, 300), Color(0.06, 0.08, 0.18, 0.96))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 180, cy - 90), "FAROL DAS MARES", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, Color(0.2, 0.85, 0.95))
-		
-		# Botão Jogar Centrado
-		draw_rect(Rect2(cx - 150, cy + 20, 300, 75), Color(0.2, 0.65, 0.45))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 65, cy + 68), "JOGAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1, 1, 1))
+	draw_rect(Rect2(20, 20, 140, 60), Color(0.2, 0.2, 0.4, 0.8))
+	draw_string(ThemeDB.fallback_font, Vector2(40, 58), "PAUSA", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1))
 	
-	elif pausado:
-		var cx = vp.x / 2
-		var cy = vp.y / 2
-		draw_rect(Rect2(cx - 180, cy - 110, 360, 260), Color(0.08, 0.1, 0.22, 0.96))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 70, cy - 55), "PAUSADO", HORIZONTAL_ALIGNMENT_LEFT, -1, 30, Color(1, 1, 1))
-		
-		draw_rect(Rect2(cx - 130, cy + 5, 260, 60), Color(0.2, 0.55, 0.75))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 75, cy + 45), "CONTINUAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1))
-		
-		draw_rect(Rect2(cx - 130, cy + 80, 260, 60), Color(0.75, 0.3, 0.3))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 55, cy + 120), "SAIR", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1))
+	draw_rect(Rect2(1120, 20, 140, 60), Color(0.2, 0.4, 0.2, 0.8))
+	draw_string(ThemeDB.fallback_font, Vector2(1145, 58), "SALVAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 20, Color(1, 1, 1))
 	
-	elif estado == 2:
-		var cx = vp.x / 2
-		var cy = vp.y / 2
-		draw_rect(Rect2(cx - 220, cy - 130, 440, 260), Color(0.1, 0.22, 0.12, 0.96))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 140, cy - 65), "VITORIA DA LUZ!", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, Color(0.3, 0.95, 0.4))
-		draw_rect(Rect2(cx - 150, cy + 60, 300, 75), Color(0.2, 0.65, 0.45))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 95, cy + 105), "MENU PRINCIPAL", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1))
+	if boss_ativo:
+		draw_rect(Rect2(340, 100, 600, 30), Color(0.2, 0, 0, 0.8))
+		draw_rect(Rect2(340, 100, int(600.0 * (float(boss_vida) / 900.0)), 30), Color(0.9, 0.1, 0.1))
+		draw_string(ThemeDB.fallback_font, Vector2(510, 122), "CHEFAO SUPREMO DAS MARES", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(1, 1, 1))
 	
-	elif estado == 3:
-		var cx = vp.x / 2
-		var cy = vp.y / 2
-		draw_rect(Rect2(cx - 220, cy - 130, 440, 260), Color(0.32, 0.1, 0.1, 0.96))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 130, cy - 65), "FIM DE JOGO", HORIZONTAL_ALIGNMENT_LEFT, -1, 34, Color(0.95, 0.3, 0.3))
-		draw_rect(Rect2(cx - 150, cy + 60, 300, 75), Color(0.65, 0.2, 0.2))
-		draw_string(ThemeDB.fallback_font, Vector2(cx - 95, cy + 105), "TENTAR DENOVO", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(1, 1, 1))
+	if estado == "MENU":
+		draw_rect(Rect2(200, 120, 880, 480), Color(0.04, 0.04, 0.12, 0.96))
+		draw_string(ThemeDB.fallback_font, Vector2(380, 250), "FAROL DAS MARES", HORIZONTAL_ALIGNMENT_LEFT, -1, 52, Color(1, 1, 1))
+		draw_string(ThemeDB.fallback_font, Vector2(440, 350), "TOQUE EM QUALQUER LUGAR PARA JOGAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 22, Color(0.8, 0.8, 0.8))
+		draw_string(ThemeDB.fallback_font, Vector2(430, 420), "DIREITA: PULAR | ESQUERDA: PAUSA / SALVAR", HORIZONTAL_ALIGNMENT_LEFT, -1, 18, Color(0.6, 0.8, 1))
+	
+	if pausado:
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.7))
+		draw_string(ThemeDB.fallback_font, Vector2(500, 370), "JOGO PAUSADO", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, Color(1, 1, 1))
+	
+	if estado == "VITORIA":
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.85))
+		draw_string(ThemeDB.fallback_font, Vector2(480, 360), "VOCE VENCEU!", HORIZONTAL_ALIGNMENT_LEFT, -1, 48, Color(0.2, 1, 0.4))
+	
+	if estado == "DERROTA":
+		draw_rect(Rect2(0, 0, 1280, 720), Color(0, 0, 0, 0.85))
+		draw_string(ThemeDB.fallback_font, Vector2(480, 360), "FIM DE JOGO", HORIZONTAL_ALIGNMENT_LEFT, -1, 48, Color(1, 0.2, 0.2))
